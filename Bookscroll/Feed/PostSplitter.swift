@@ -7,9 +7,9 @@ enum WordLimit: Hashable, Sendable {
     case off
     case words(Int)
 
-    /// No limit first: it is the default, so paragraph posts are whole paragraphs.
-    static let choices: [WordLimit] = [.off, .auto, .words(60), .words(80), .words(120), .words(200)]
-    static let standard: WordLimit = .off
+    /// Auto is the default; No limit keeps every paragraph whole.
+    static let choices: [WordLimit] = [.auto, .off, .words(60), .words(80), .words(120), .words(200)]
+    static let standard: WordLimit = .auto
 
     /// Stored as an integer: -1 auto, 0 off, otherwise the number of words.
     init(storage: Int) {

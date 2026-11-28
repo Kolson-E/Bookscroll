@@ -364,7 +364,7 @@ and accents 4.5:1, icons 3:1, primary text on highlights 7:1) is moved just far 
 | Density | Comfortable, Compact |
 | Post font | Sans (X style), New York, Georgia, Charter, Iowan Old Style, Palatino, Athelas, Baskerville, Hoefler Text, Seravek |
 | Post text size | 16.5 pt (10–40, steps of 0.5). Read in context and Look Up use the same font and size as the feed. |
-| Maximum words per post | No limit (whole paragraphs), Auto, 60, 80, 120, 200 |
+| Maximum words per post | Auto, No limit (whole paragraphs), 60, 80, 120, 200 |
 | Focus mode | Off. On: posts show only their text. |
 | Double-tap to bookmark | On |
 | Scroll back through the book | Off: in One book mode, scrolling up past the first post loads earlier posts, a page at a time, back to the start of its chapter. On: back to the start of the book. Your place stays at the furthest post you read, so the feed still opens there and reading time is not counted again. |
@@ -390,9 +390,9 @@ thread. Parts are offset ranges that tile the segment, so bookmarks, highlights,
 position and resume work inside a paragraph: if you stop after part 2, the feed resumes at
 part 3.
 
-**No limit** (the default) keeps every paragraph whole in one post. **Auto** uses each book's own limit: the smallest length that fits 95% of its
+**Auto** (the default) uses each book's own limit: the smallest length that fits 95% of its
 paragraphs, at least 40 words. It is computed at import (and once in the background for books
-imported before this setting existed). A post whose text would still fill more than half of the screen collapses
+imported before this setting existed). **No limit** keeps every paragraph whole in one post. A post whose text would still fill more than half of the screen collapses
 with "Show more". The limit is screen space, so a larger text size shows fewer lines.
 
 ### Chapter starts

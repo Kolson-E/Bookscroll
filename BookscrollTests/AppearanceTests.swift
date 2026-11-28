@@ -27,7 +27,7 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(settings.density, .comfortable)
         XCTAssertEqual(settings.postTypeface, .sans)
         XCTAssertEqual(settings.postTextSize, 16.5)
-        XCTAssertEqual(settings.wordLimit, .off, "Paragraph posts are whole paragraphs")
+        XCTAssertEqual(settings.wordLimit, .auto)
         XCTAssertFalse(settings.focusMode)
         XCTAssertTrue(settings.doubleTapToBookmark)
     }
