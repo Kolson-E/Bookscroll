@@ -190,4 +190,69 @@ final class ScrollChromeTests: XCTestCase {
         trace.restsHidden = 2
         XCTAssertEqual(trace.summary, "frames=12 faster=0 ease=1500 notBack=0 hidden=2 shown=0 state=0.0 offset=0.0 taps=1 bars=0 same=1 hit=1 seen=0 touches=0 tab=-1 control=-1 items=0 att=0 det=0 pan=0 panMoved=0 fromTop=0 layout=0 flick=0 kept=0 seq=0 path=-")
     }
+
+    // MARK: Flicks: one motion, like sliding on ice
+
+    /// UIScrollView's glide after a flick, frame by frame at 120 per second: the speed keeps
+    /// `rate` of itself each millisecond. Returns each frame's step.
+    private func glide(velocity: CGFloat, rate: CGFloat = 0.998) -> [(step: CGFloat, velocity: CGFloat)] {
+        var frames: [(CGFloat, CGFloat)] = []
+        var speed = velocity
+        let keep = pow(rate, 1000.0 / 120)
+        while abs(speed) > 5 {
+            let next = speed * keep
+            frames.append(((speed + next) / 2 / 120, next))
+            speed = next
+        }
+        return frames
+    }
+
+    func testAFlickBringsTheBarsToTheirEndJustAsTheContentStops() {
+        for (start, velocity, target) in [(CGFloat(0), CGFloat(300), CGFloat(99)), (20, 150, 99), (80, -200, 0), (60, -90, 0)] {
+            var motion = iPhone()
+            motion.place(start)
+            XCTAssertEqual(motion.flickTarget(contentVelocity: velocity, endsFromTop: 1000), target)
+            var last = motion.hidden
+            for frame in glide(velocity: velocity) {
+                let remaining = ScrollChromeMotion.glideDistance(velocity: frame.velocity, rate: 0.998)
+                let coupling = ScrollChromeMotion.flickCoupling(from: motion.hidden, to: target, remaining: remaining)
+                XCTAssertLessThanOrEqual(coupling, ScrollChromeMotion.largestFlickCoupling)
+                motion.guide(by: frame.step * coupling)
+                XCTAssertTrue((motion.hidden - last) * (target - start) >= 0, "The bars never turn back (start \(start), flick \(velocity))")
+                last = motion.hidden
+            }
+            XCTAssertEqual(motion.hidden, target, accuracy: 1, "At the end when the content stops (start \(start), flick \(velocity))")
+        }
+    }
+
+    func testFlickCouplingIsPointForPointWhenTheContentCarriesTheBarsAnyway() {
+        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 0, to: 99, remaining: 500), 1)
+        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 0, to: 99, remaining: 50), 99.0 / 50, accuracy: 0.001)
+        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 0, to: 99, remaining: 5), ScrollChromeMotion.largestFlickCoupling)
+        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 99, to: 99, remaining: 50), 0, "Already there")
+        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 40, to: 0, remaining: 50), 0, "The bars never move against the content")
+    }
+
+    func testAFlickSendsTheBarsTheWayItGoesButShowsThemNearTheTop() {
+        let motion = iPhone()
+        XCTAssertEqual(motion.flickTarget(contentVelocity: 800, endsFromTop: 2000), 99, "Down the feed: away")
+        XCTAssertEqual(motion.flickTarget(contentVelocity: -800, endsFromTop: 2000), 0, "Up the feed: back")
+        XCTAssertEqual(motion.flickTarget(contentVelocity: 800, endsFromTop: 40), 0, "Stops near the top: shown")
+        XCTAssertNil(motion.flickTarget(contentVelocity: 0, endsFromTop: 2000), "No flick")
+        XCTAssertEqual(ScrollChromeMotion.glideDistance(velocity: 1000, rate: 0.998), 499, accuracy: 0.5)
+    }
+
+    func testTheEaseGoesOnAtTheFingersSpeedInsteadOfStartingAgain() {
+        var motion = iPhone()
+        motion.place(70)
+        motion.carry(velocity: 300, toward: 99)
+        XCTAssertEqual(motion.settleVelocity, 300, "Moving toward the end: the speed carries on")
+        let before = motion.hidden
+        motion.settle(toward: 99, dt: 1.0 / 120)
+        XCTAssertEqual(motion.hidden - before, 300.0 / 120, accuracy: 0.6, "The first frame moves at the finger's speed")
+        var other = iPhone()
+        other.place(70)
+        other.carry(velocity: -300, toward: 99)
+        XCTAssertEqual(other.settleVelocity, 0, "Moving away from the end: the ease starts from rest")
+    }
 }

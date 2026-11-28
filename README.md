@@ -364,7 +364,7 @@ and accents 4.5:1, icons 3:1, primary text on highlights 7:1) is moved just far 
 | Density | Comfortable, Compact |
 | Post font | Sans (X style), New York, Georgia, Charter, Iowan Old Style, Palatino, Athelas, Baskerville, Hoefler Text, Seravek |
 | Post text size | 16.5 pt (10–40, steps of 0.5). Read in context and Look Up use the same font and size as the feed. |
-| Maximum words per post | Auto, Off, 60, 80, 120, 200 |
+| Maximum words per post | No limit (whole paragraphs), Auto, 60, 80, 120, 200 |
 | Focus mode | Off. On: posts show only their text. |
 | Double-tap to bookmark | On |
 | Scroll back through the book | Off: in One book mode, scrolling up past the first post loads earlier posts, a page at a time, back to the start of its chapter. On: back to the start of the book. Your place stays at the furthest post you read, so the feed still opens there and reading time is not counted again. |
@@ -390,7 +390,7 @@ thread. Parts are offset ranges that tile the segment, so bookmarks, highlights,
 position and resume work inside a paragraph: if you stop after part 2, the feed resumes at
 part 3.
 
-**Auto** (the default) uses each book's own limit: the smallest length that fits 95% of its
+**No limit** (the default) keeps every paragraph whole in one post. **Auto** uses each book's own limit: the smallest length that fits 95% of its
 paragraphs, at least 40 words. It is computed at import (and once in the background for books
 imported before this setting existed). A post whose text would still fill more than half of the screen collapses
 with "Show more". The limit is screen space, so a larger text size shows fewer lines.
@@ -430,10 +430,13 @@ Settings (gear). Every icon is in the text colour; the selected tab's icon is fi
 others are outlined (`App/TabBarStyle.swift`).
 
 As on X, the feed's navigation bar and the tab bar move away while you read down and come
-back when you scroll up. They move point for point with the content, never faster or slower
-than your finger; when a scroll stops part-way they ease to the nearer end on a critically
-damped spring (it starts from rest, so the bars do not pop into motion when the content stops,
-never overshoots, and settles in about 0.3 seconds), and they always show at the top of the
+back when you scroll up. Under the finger they move point for point with the content, never
+faster or slower. A flick moves everything in one motion, like sliding on ice: down the feed
+sends the bars away, up brings them back, and while the content glides to a stop the bars move
+with it (up to 4 times as fast when they have further to go) so that they arrive at their end
+just as the content stops; nothing moves again afterwards. When the finger lifts with no glide,
+the bars ease to the nearer end at once, going on at the speed the finger gave them, on a
+critically damped spring (no overshoot, about 0.4 seconds). They always show at the top of the
 feed. During a flick the feed lays out posts as they come; the bars keep following the content
 in those frames when it moves on smoothly, and ignore only sudden jumps (the feed correcting
 its position) and scrolls the app makes itself. The bars move by their layers' sublayer
@@ -576,7 +579,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 287 tests):
+`BookscrollTests` (XCTest, 291 tests):
 
 | Area | File |
 |---|---|
@@ -603,7 +606,7 @@ property is named `passagesOnly` because that is what it means.
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |
-| Bars that hide on scroll: point-for-point movement, ends, jumps ignored, 20,000 random scrolls, the ease at 30/60/120 fps (gentle start, no overshoot, no turning back, no jumps, exact end), smooth flick frames with layout count and sudden ones do not | `ScrollChromeTests.swift` |
+| Bars that hide on scroll: point-for-point movement, ends, jumps ignored, flicks that bring the bars to their end as the content stops (never turning back), the ease carrying the finger's speed, 20,000 random scrolls, the ease at 30/60/120 fps (gentle start, no overshoot, no turning back, no jumps, exact end), smooth flick frames with layout count and sudden ones do not | `ScrollChromeTests.swift` |
 | Reading list: sets read in order, finished books and done sets skipped, scrolling past a book's last post finishes it, set order and one set per book, statuses, backups | `ReadingListTests.swift` |
 | Library sort and filter, title and author filing, finished books and Mix, language detection, cover storage and cache, EPUB covers (declared or from the cover page) and PDF covers, file facts, edit details, avatar photos, shelves and the shelf feed | `LibraryTests.swift` |
 

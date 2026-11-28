@@ -8,6 +8,11 @@ import UIKit
 // the bars ease to the nearer end on a spring that starts from rest. At the top of the feed
 // they always show. Scrolls the app makes itself (new posts above, Jump to) and sudden layout
 // jumps of the feed do not move them.
+//
+// One motion, like sliding on ice: a flick decides where the bars go (down the feed: away; up:
+// back), and while the content glides to a stop the bars move with it, a little faster when
+// needed, so that they arrive at their end just as the content stops. Nothing moves again
+// after the content has stopped.
 
 /// The motion of the bars, with no UIKit in it, so tests can drive it.
 struct ScrollChromeMotion: Equatable, Sendable {
@@ -26,7 +31,9 @@ struct ScrollChromeMotion: Equatable, Sendable {
     /// The ease to the nearer end is a critically damped spring with this rate (per second):
     /// it starts from rest, so the bars do not pop into motion when the content stops, speeds
     /// up smoothly, never overshoots, and settles in about 0.3 seconds.
-    static let settleRate: Double = 26
+    static let settleRate: Double = 20
+    /// During a flick the bars move at most this many points per point of content.
+    static let largestFlickCoupling: CGFloat = 4
     /// Room under the tab bar for its shadow, so nothing of it shows when it is hidden.
     static let tabShadowRoom: CGFloat = 16
 
@@ -58,6 +65,48 @@ struct ScrollChromeMotion: Equatable, Sendable {
         hidden = min(fullDistance, max(0, hidden + delta))
         settleVelocity = 0
         return true
+    }
+
+    /// The bars move by `delta` points (a flick guiding them to an end). Unlike `scroll(by:)`,
+    /// a large step is not a jump: the caller has checked the content's own step.
+    mutating func guide(by delta: CGFloat) {
+        guard delta.isFinite else { return }
+        hidden = min(fullDistance, max(0, hidden + delta))
+        settleVelocity = 0
+    }
+
+    /// Starts the ease at the speed the bars already had (points per second), so that a bar
+    /// moving under the finger goes on moving instead of stopping and starting again.
+    mutating func carry(velocity: CGFloat, toward target: CGFloat) {
+        let goal = min(fullDistance, max(0, target))
+        let towardGoal = (goal - hidden) * velocity > 0
+        settleVelocity = towardGoal && velocity.isFinite ? velocity : 0
+    }
+
+    /// How many points the bars move per point of content during a flick, so that they reach
+    /// `target` just as the content stops after `remaining` more points (signed like the
+    /// content's movement). 0 when the bars are there or the target is the other way; at least
+    /// 1 (the content carries them there anyway) and at most `largestFlickCoupling`.
+    static func flickCoupling(from hidden: CGFloat, to target: CGFloat, remaining: CGFloat) -> CGFloat {
+        let needed = target - hidden
+        guard abs(needed) > 0.5, remaining.isFinite, remaining != 0, (needed > 0) == (remaining > 0) else { return 0 }
+        guard abs(remaining) > 0.5 else { return largestFlickCoupling }
+        return min(max(needed / remaining, 1), largestFlickCoupling)
+    }
+
+    /// Where a flick sends the bars: away when it goes down the feed, back when it goes up,
+    /// and always back when it will stop near the top.
+    func flickTarget(contentVelocity: CGFloat, endsFromTop: CGFloat) -> CGFloat? {
+        guard contentVelocity.isFinite, abs(contentVelocity) >= 1 else { return nil }
+        if endsFromTop < fullDistance || contentVelocity < 0 { return 0 }
+        return fullDistance
+    }
+
+    /// Distance the content still glides at `velocity` (points per second) with UIScrollView's
+    /// deceleration `rate` (the share of the speed kept each millisecond).
+    static func glideDistance(velocity: CGFloat, rate: CGFloat) -> CGFloat {
+        guard velocity.isFinite, rate > 0, rate < 1 else { return 0 }
+        return velocity / 1000 * rate / (1 - rate)
     }
 
     /// Where the bars rest when a scroll stops: the nearer end, and always shown near the top.
@@ -226,6 +275,10 @@ final class ScrollChromeView: UIView {
     private var lastFingerY: CGFloat = 0
     /// The content's last movement in one frame or touch event (finger or flick).
     private var lastStep: CGFloat = 0
+    /// Where the current flick takes the bars (nil when no flick guides them).
+    private var flickTarget: CGFloat?
+    /// When the scroll position last changed, for the content's speed during a flick.
+    private var lastOffsetTime: CFTimeInterval = 0
     private var easeLink: CADisplayLink?
     private var easeTarget: CGFloat = 0
     private var restWork: DispatchWorkItem?
@@ -431,6 +484,7 @@ final class ScrollChromeView: UIView {
         case .began:
             stopEasing()
             restWork?.cancel()
+            flickTarget = nil
             findBars()
             lastFingerY = fingerY
             trace.lastPan = 0
@@ -442,11 +496,11 @@ final class ScrollChromeView: UIView {
             if delta != 0 { lastStep = delta }
             let before = motion.hidden
             if isInsideContent(scrollView.contentOffset.y, scrollView), motion.scroll(by: delta) {
-                apply(input: delta)
+                apply(input: delta, fromFinger: true)
             }
             trace.lastPanMoved += motion.hidden - before
         case .ended, .cancelled, .failed:
-            scheduleRest()
+            fingerLifted(velocity: -recognizer.velocity(in: nil).y, in: scrollView)
         default:
             break
         }
@@ -477,12 +531,24 @@ final class ScrollChromeView: UIView {
         // went on as it was going (posts measured off screen move nothing on it). A sudden
         // change in such a frame is the feed correcting its position, and the bars ignore it.
         let step = new - old
+        let now = CACurrentMediaTime()
+        let interval = now - lastOffsetTime
+        lastOffsetTime = now
         if onTrace != nil { trace.flickMoved += abs(step) }
         let smooth = !laidOut || Self.continues(step, after: lastStep)
         if !smooth, onTrace != nil { trace.layoutMoved += abs(step) }
         if easeLink == nil, smooth, isInsideContent(old, scrollView), isInsideContent(new, scrollView),
-           motion.scroll(by: step) {
-            apply(input: step)
+           abs(step) <= ScrollChromeMotion.largestStep {
+            if let target = flickTarget {
+                // Guided: the bars arrive at `target` as the content stops.
+                let velocity = interval > 0 && interval < 0.1 ? step / CGFloat(interval) : 0
+                let remaining = ScrollChromeMotion.glideDistance(velocity: velocity, rate: scrollView.decelerationRate.rawValue)
+                let coupling = velocity == 0 ? 1 : ScrollChromeMotion.flickCoupling(from: motion.hidden, to: target, remaining: remaining)
+                motion.guide(by: step * coupling)
+            } else {
+                motion.scroll(by: step)
+            }
+            apply(input: step, fromFinger: false)
             if laidOut, onTrace != nil { trace.layoutFramesKept += 1 }
         }
         if smooth { lastStep = step }
@@ -495,6 +561,32 @@ final class ScrollChromeView: UIView {
     nonisolated static func continues(_ step: CGFloat, after last: CGFloat) -> Bool {
         guard step.isFinite, last != 0, step != 0 else { return step == 0 }
         return (step > 0) == (last > 0) && abs(step) <= abs(last) * 2.2 + 2
+    }
+
+    /// The finger is up. A flick: the bars are guided to the flick's end while the content
+    /// glides (see `offsetChanged`). No glide: the bars ease to the nearer end at once, going on
+    /// at the speed the finger gave them.
+    private func fingerLifted(velocity: CGFloat, in scrollView: UIScrollView) {
+        let fromTop = scrollView.contentOffset.y - topOffset(scrollView)
+        let glide = ScrollChromeMotion.glideDistance(velocity: velocity, rate: scrollView.decelerationRate.rawValue)
+        let endsFromTop = min(max(fromTop + glide, 0), bottomOffset(scrollView) - topOffset(scrollView))
+        flickTarget = motion.flickTarget(contentVelocity: velocity, endsFromTop: endsFromTop)
+        lastOffsetTime = CACurrentMediaTime()
+        // UIScrollView starts its glide in the same touch event; look once it has.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isEnabled, let scrollView = self.scrollView,
+                      !scrollView.isTracking, !scrollView.isDecelerating else { return }
+                self.flickTarget = nil
+                self.restWork?.cancel()
+                let fromTop = scrollView.contentOffset.y - self.topOffset(scrollView)
+                self.trace.restFromTop = fromTop
+                let target = self.motion.restingPoint(distanceFromTop: fromTop)
+                self.motion.carry(velocity: velocity, toward: target)
+                self.ease(to: target)
+            }
+        }
+        scheduleRest()
     }
 
     /// When the scroll has stopped and the finger is up, the bars ease to the nearer end.
@@ -513,6 +605,7 @@ final class ScrollChromeView: UIView {
             scheduleRest()
             return
         }
+        flickTarget = nil
         let fromTop = scrollView.contentOffset.y - topOffset(scrollView)
         trace.restFromTop = fromTop
         ease(to: motion.restingPoint(distanceFromTop: fromTop))
@@ -630,8 +723,9 @@ final class ScrollChromeView: UIView {
 
     /// Puts the bars where `motion` says. The bars move by their layers' sublayer transform,
     /// which UIKit's own layout of the bars never sets, so a layout pass cannot move them.
-    /// `input` is the content's movement in this frame, for the trace.
-    private func apply(input: CGFloat?) {
+    /// `input` is the content's movement in this frame, for the trace. Under the finger the bars
+    /// move point for point, never faster; a flick may guide them faster (`flickCoupling`).
+    private func apply(input: CGFloat?, fromFinger: Bool = false) {
         let tabBefore = tabBar?.layer.sublayerTransform.m42 ?? 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -666,7 +760,7 @@ final class ScrollChromeView: UIView {
         if onTrace != nil, let input, let tabBar {
             trace.frames += 1
             let moved = abs(tabBar.layer.sublayerTransform.m42 - tabBefore)
-            if moved > abs(input) + 0.5 { trace.fasterThanContent += 1 }
+            if fromFinger, moved > abs(input) + 0.5 { trace.fasterThanContent += 1 }
         }
     }
 

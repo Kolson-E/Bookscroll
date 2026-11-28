@@ -61,7 +61,7 @@ struct SettingsView: View {
                 } header: {
                     SectionHeader("Posts")
                 } footer: {
-                    Text("A longer paragraph continues in the next post (1/2, 2/2), cut between sentences. Auto picks, for each book, the smallest limit that fits 95% of its paragraphs in one post (at least 40 words). Focus mode shows only the text of each post. Post text size is in points: type a number or use \u{2212} and +, in steps of 0.5. The default, 16.5, and the line spacing match the X iPhone app. The accessibility text sizes in iOS Settings still make posts larger. Read in context uses the same font and size as the feed. A post shows “Show more” only when its text would fill more than half of the screen. Scroll back through the book: in One book mode, scroll up past where you started to read earlier posts, back to the start of the book. Your place stays at the furthest post you read.")
+                    Text("Maximum words per post: No limit (the default) keeps every paragraph whole in one post. With a limit, a longer paragraph continues in the next post (1/2, 2/2), cut between sentences; Auto picks, for each book, the smallest limit that fits 95% of its paragraphs in one post (at least 40 words). Focus mode shows only the text of each post. Post text size is in points: type a number or use \u{2212} and +, in steps of 0.5. The default, 16.5, and the line spacing match the X iPhone app. The accessibility text sizes in iOS Settings still make posts larger. Read in context uses the same font and size as the feed. A post shows “Show more” only when its text would fill more than half of the screen. Scroll back through the book: in One book mode, scroll up past where you started to read earlier posts, back to the start of the book. Your place stays at the furthest post you read.")
                         .foregroundStyle(Theme.secondaryText)
                 }
                 .listRowBackground(Theme.secondaryBackground)
@@ -136,7 +136,7 @@ struct SettingsView: View {
                 title: "Maximum words per post",
                 selection: $settings.wordLimit,
                 choices: WordLimit.choices,
-                footer: "Auto picks, for each book, the smallest limit that fits 95% of its paragraphs in one post."
+                footer: "No limit keeps every paragraph whole. Auto picks, for each book, the smallest limit that fits 95% of its paragraphs in one post."
             ) { $0.title }
         case .storage:
             StorageView()

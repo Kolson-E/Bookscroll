@@ -286,7 +286,7 @@ final class AppSettings {
             : PostTextSize.clamped(defaults.double(forKey: Key.postTextSize))
         focusMode = Self.bool(defaults, Key.focusMode, default: false)
         doubleTapToBookmark = Self.bool(defaults, Key.doubleTapToBookmark, default: true)
-        wordLimit = defaults.object(forKey: Key.wordLimit) == nil ? .auto : WordLimit(storage: defaults.integer(forKey: Key.wordLimit))
+        wordLimit = defaults.object(forKey: Key.wordLimit) == nil ? WordLimit.standard : WordLimit(storage: defaults.integer(forKey: Key.wordLimit))
         liveActivity = Self.bool(defaults, Key.liveActivity, default: true)
         scrollBackInOneBook = Self.bool(defaults, Key.scrollBackInOneBook, default: false)
     }
