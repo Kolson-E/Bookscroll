@@ -68,8 +68,7 @@ struct StatsView: View {
 
                 Section {
                     StatRow(title: String(localized: "Speed"), value: "about \(stats.wordsPerMinute) words a minute")
-                    StatRow(title: String(localized: "Skimmed today, not counted"), value: String(localized: "\(Self.words(stats.day(.now).skimmedCharacters)) words"))
-                        .accessibilityElement(children: .combine)
+                    StatRow(title: String(localized: "Skimmed today"), value: String(localized: "\(Self.words(stats.day(.now).skimmedCharacters)) words, not counted"))
                         .accessibilityIdentifier("stats.skimmed")
                     StatRow(title: String(localized: "Total reading time"), value: ReadingStats.formatReadingTime(stats.totalSeconds))
                     StatRow(title: String(localized: "Finished this year"), value: String(localized: "\(finishedThisYear) books"))
