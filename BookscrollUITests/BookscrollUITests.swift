@@ -632,7 +632,7 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertTrue(element(app, labelBeginsWith: "Chapter: Chapter 1").exists, "Chapter header row")
 
         let showMore = app.buttons["post.showMore"].firstMatch
-        XCTAssertTrue(showMore.waitForExistence(timeout: 5), "A long paragraph is cut after 10 lines")
+        XCTAssertTrue(showMore.waitForExistence(timeout: 5), "A paragraph taller than half the screen is cut")
         screenshot("07-feed-one-book")
         showMore.tap()
         waitUntilGone(showMore)
@@ -1213,7 +1213,7 @@ final class BookscrollUITests: XCTestCase {
     /// - "Dynamic Type font sizes are partially unsupported": reported for text that uses
     ///   text styles, and even for the system "Done" button. Text that ignores Dynamic Type
     ///   entirely is reported as "unsupported" and still fails.
-    /// - "Text clipped" on post text: the spec cuts posts after 10 lines and offers
+    /// - "Text clipped" on post text: the spec cuts posts taller than half the screen and offers
     ///   "Show more"; VoiceOver reads the whole post.
     /// - "Text clipped" on the text lines inside a post (title, author, progress line, chapter
     ///   start). They have no line limit and wrap; testLargestAccessibilityTextSize shows them

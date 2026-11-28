@@ -26,7 +26,6 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(settings.accent, .white)
         XCTAssertEqual(settings.density, .comfortable)
         XCTAssertEqual(settings.postTypeface, .sans)
-        XCTAssertEqual(settings.readerTypeface, .serif)
         XCTAssertEqual(settings.postTextSize, 16.5)
         XCTAssertFalse(settings.focusMode)
         XCTAssertTrue(settings.doubleTapToBookmark)
@@ -39,7 +38,6 @@ final class AppearanceTests: XCTestCase {
         settings.accent = .purple
         settings.density = .compact
         settings.postTypeface = .serif
-        settings.readerTypeface = .georgia
         settings.postTextSize = 18.5
         settings.focusMode = true
         settings.doubleTapToBookmark = false
@@ -50,10 +48,23 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(reloaded.accent, .purple)
         XCTAssertEqual(reloaded.density, .compact)
         XCTAssertEqual(reloaded.postTypeface, .serif)
-        XCTAssertEqual(reloaded.readerTypeface, .georgia)
         XCTAssertEqual(reloaded.postTextSize, 18.5)
         XCTAssertTrue(reloaded.focusMode)
         XCTAssertFalse(reloaded.doubleTapToBookmark)
+    }
+
+    @MainActor
+    func testTheReaderUsesThePostFontAndSize() {
+        let settings = AppSettings.shared
+        let saved = (settings.postTypeface, settings.postTextSize)
+        defer { (settings.postTypeface, settings.postTextSize) = saved }
+        settings.postTypeface = .georgia
+        settings.postTextSize = 21
+        let font = SelectableText.postFont(dynamicTypeSize: .large)
+        XCTAssertEqual(font.pointSize, 21, accuracy: 0.01)
+        XCTAssertEqual(font.familyName, Typeface.georgia.uiFont(size: 21).familyName)
+        // Lines as tall as in the feed: 1.25 times the size.
+        XCTAssertEqual(font.lineHeight + SelectableText.postLineSpacing(for: font), 21 * 1.25, accuracy: 0.01)
     }
 
     func testPostTextSizeStepsByHalfPoints() {
@@ -103,10 +114,8 @@ final class AppearanceTests: XCTestCase {
     @MainActor
     func testFontsNoLongerOfferedFallBackToTheDefaults() {
         defaults.set("mono", forKey: AppSettings.Key.postTypeface)
-        defaults.set("rounded", forKey: AppSettings.Key.readerTypeface)
         let settings = AppSettings(defaults: defaults)
         XCTAssertEqual(settings.postTypeface, .sans)
-        XCTAssertEqual(settings.readerTypeface, .serif)
     }
 
     @MainActor

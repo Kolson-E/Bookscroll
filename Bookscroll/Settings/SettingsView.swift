@@ -13,7 +13,6 @@ struct SettingsView: View {
         case postFont
         case postStyle
         case wordLimit
-        case readerFont
         case storage
         case folderSync
         case backup
@@ -62,15 +61,8 @@ struct SettingsView: View {
                 } header: {
                     SectionHeader("Posts")
                 } footer: {
-                    Text("A longer paragraph continues in the next post (1/2, 2/2), cut between sentences. Auto picks, for each book, the smallest limit that fits 95% of its paragraphs in one post (at least 40 words). Focus mode shows only the text of each post. Post text size is in points: type a number or use \u{2212} and +, in steps of 0.5. The default, 16.5, and the line spacing match the X iPhone app. The accessibility text sizes in iOS Settings still make posts larger. Scroll back through the book: in One book mode, scroll up past where you started to read earlier posts, back to the start of the book. Your place stays at the furthest post you read.")
+                    Text("A longer paragraph continues in the next post (1/2, 2/2), cut between sentences. Auto picks, for each book, the smallest limit that fits 95% of its paragraphs in one post (at least 40 words). Focus mode shows only the text of each post. Post text size is in points: type a number or use \u{2212} and +, in steps of 0.5. The default, 16.5, and the line spacing match the X iPhone app. The accessibility text sizes in iOS Settings still make posts larger. Read in context uses the same font and size as the feed. A post shows “Show more” only when its text would fill more than half of the screen. Scroll back through the book: in One book mode, scroll up past where you started to read earlier posts, back to the start of the book. Your place stays at the furthest post you read.")
                         .foregroundStyle(Theme.secondaryText)
-                }
-                .listRowBackground(Theme.secondaryBackground)
-
-                Section {
-                    ChoiceRow(title: "Reader font", value: Self.readerFontTitle(settings.readerTypeface)) { openChoice = .readerFont }
-                } header: {
-                    SectionHeader("Reader")
                 }
                 .listRowBackground(Theme.secondaryBackground)
 
@@ -146,10 +138,6 @@ struct SettingsView: View {
                 choices: WordLimit.choices,
                 footer: "Auto picks, for each book, the smallest limit that fits 95% of its paragraphs in one post."
             ) { $0.title }
-        case .readerFont:
-            ChoiceList(title: "Reader font", selection: $settings.readerTypeface, choices: Typeface.allCases, font: { $0.font(.body) }) {
-                Self.readerFontTitle($0)
-            }
         case .storage:
             StorageView()
         case .folderSync:
@@ -157,10 +145,6 @@ struct SettingsView: View {
         case .backup:
             BackupView()
         }
-    }
-
-    private static func readerFontTitle(_ typeface: Typeface) -> String {
-        typeface == .sans ? "Sans" : typeface.title
     }
 
     private static var version: String {

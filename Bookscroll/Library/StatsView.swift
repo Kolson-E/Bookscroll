@@ -201,9 +201,11 @@ private struct StatRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                Text(title).foregroundStyle(Theme.primaryText).lineLimit(1)
+                // No line limit: ViewThatFits picks this row only when both fit on one line,
+                // and the accessibility audit reports a one-line limit as clipped text.
+                Text(title).foregroundStyle(Theme.primaryText)
                 Spacer(minLength: 8)
-                Text(value).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                Text(value).foregroundStyle(Theme.secondaryText)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(Theme.primaryText)

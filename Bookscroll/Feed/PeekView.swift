@@ -48,7 +48,7 @@ struct PeekView: View {
                     .foregroundStyle(Theme.secondaryText)
             }
         }
-        .font(AppSettings.shared.readerTypeface.font(.callout))
+        .font(AppSettings.shared.postTypeface.font(.callout))
         .padding(16)
         .frame(width: 340, alignment: .leading)
         .background(Theme.background)
@@ -149,9 +149,20 @@ struct SelectableText: UIViewRepresentable {
         return CGSize(width: width, height: ceil(size.height))
     }
 
-    /// The body font in the reader's typeface, following Dynamic Type.
-    static func readerFont(_ typeface: Typeface, textStyle: UIFont.TextStyle = .body) -> UIFont {
-        typeface.uiFont(textStyle: textStyle)
+    /// The post font and size from Settings, for the reader: a post keeps its font and size when
+    /// it opens. The font is made through UIFontMetrics, so iOS knows it follows Dynamic Type;
+    /// its base size is chosen so that at the current text size it is exactly the post size.
+    static func postFont(dynamicTypeSize: DynamicTypeSize, bold: Bool = false, scale: CGFloat = 1) -> UIFont {
+        let settings = AppSettings.shared
+        let size = PostTextSize.points(settings.postTextSize, dynamicTypeSize: dynamicTypeSize) * scale
+        let metrics = UIFontMetrics(forTextStyle: .body)
+        let current = max(metrics.scaledValue(for: 100) / 100, 0.01)
+        return metrics.scaledFont(for: settings.postTypeface.uiFont(size: size / current, bold: bold))
+    }
+
+    /// Extra space between lines so that lines are as tall as in the feed.
+    static func postLineSpacing(for font: UIFont) -> CGFloat {
+        max(0, PostTextSize.lineHeight(for: font.pointSize) - font.lineHeight)
     }
 }
 
@@ -169,10 +180,12 @@ struct LookUpSheet: View {
                     Text("Touch and hold a word, then choose Look Up.")
                         .font(.footnote)
                         .foregroundStyle(Theme.secondaryText)
+                    let font = SelectableText.postFont(dynamicTypeSize: dynamicTypeSize)
                     SelectableText(
                         text: post.segment.text,
-                        font: SelectableText.readerFont(AppSettings.shared.readerTypeface),
-                        color: UIColor(Theme.primaryText)
+                        font: font,
+                        color: UIColor(Theme.primaryText),
+                        lineSpacing: SelectableText.postLineSpacing(for: font)
                     )
                     .id(dynamicTypeSize)
                     .accessibilityIdentifier("lookup.text")

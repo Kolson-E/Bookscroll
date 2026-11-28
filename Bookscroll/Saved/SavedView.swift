@@ -185,7 +185,7 @@ private struct HighlightRow: View {
                         .foregroundStyle(Theme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(item.text)
-                        .font(AppSettings.shared.readerTypeface.font(.callout))
+                        .font(AppSettings.shared.postTypeface.font(.callout))
                         .foregroundStyle(Theme.primaryText)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)

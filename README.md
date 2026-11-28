@@ -363,8 +363,7 @@ and accents 4.5:1, icons 3:1, primary text on highlights 7:1) is moved just far 
 | Accent colour | White (the default), then X's six: blue, yellow, pink, purple, orange, green. White is white on dark themes and X's near-black on light themes, where white could not be seen. "Show more" stays X's blue with every accent; with White, switches stay iOS green because a switch's knob is white. The six each have a bright shade for dark themes and a deep shade for light themes; at other brightness levels the shade moves only as far as needed, so accent text always reaches 4.5:1. |
 | Density | Comfortable, Compact |
 | Post font | Sans (X style), New York, Georgia, Charter, Iowan Old Style, Palatino, Athelas, Baskerville, Hoefler Text, Seravek |
-| Post text size | 16.5 pt (10–40, steps of 0.5) |
-| Reader font | New York, then the same list (Sans first in the list) |
+| Post text size | 16.5 pt (10–40, steps of 0.5). Read in context and Look Up use the same font and size as the feed. |
 | Maximum words per post | Auto, Off, 60, 80, 120, 200 |
 | Focus mode | Off. On: posts show only their text. |
 | Double-tap to bookmark | On |
@@ -393,8 +392,8 @@ part 3.
 
 **Auto** (the default) uses each book's own limit: the smallest length that fits 95% of its
 paragraphs, at least 40 words. It is computed at import (and once in the background for books
-imported before this setting existed). A post that is still taller than 10 lines collapses
-with "Show more".
+imported before this setting existed). A post whose text would still fill more than half of the screen collapses
+with "Show more". The limit is screen space, so a larger text size shows fewer lines.
 
 ### Chapter starts
 
@@ -574,7 +573,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 286 tests):
+`BookscrollTests` (XCTest, 287 tests):
 
 | Area | File |
 |---|---|

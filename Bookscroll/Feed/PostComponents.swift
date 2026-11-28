@@ -349,7 +349,9 @@ struct PostRow: View {
     private var avatarSize: CGFloat { min(isCompact ? compactAvatar : comfortableAvatar, 56) }
     private var horizontalPadding: CGFloat { isCompact ? 12 : 16 }
     private var topPadding: CGFloat { isCompact ? 8 : 12 }
-    private static let collapsedLineLimit = 10
+    /// "Show more" appears when the text would fill more than this share of the screen height.
+    /// The limit is screen space, not lines: a larger text size shows fewer lines.
+    private static let collapsedScreenShare: CGFloat = 0.5
     /// Room kept free at the right of the title line for the bookmark and "⋯" buttons.
     private static let topTrailingInset: CGFloat = 80
     /// Height of one button under the avatar (the minimum touch target).
@@ -367,8 +369,13 @@ struct PostRow: View {
     /// Post text size from Settings, in points. The title and author use it too, as on X.
     /// The accessibility text sizes (Larger Accessibility Sizes) still enlarge it.
     private var textSize: CGFloat {
-        let size = CGFloat(settings.postTextSize)
-        return dynamicTypeSize.isAccessibilitySize ? UIFontMetrics(forTextStyle: .body).scaledValue(for: size) : size
+        PostTextSize.points(settings.postTextSize, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// Lines shown before "Show more": as many as fit in `collapsedScreenShare` of the screen.
+    private var collapsedLineLimit: Int {
+        let lineHeight = PostTextSize.lineHeight(for: textSize)
+        return max(3, Int(UIScreen.main.bounds.height * Self.collapsedScreenShare / lineHeight))
     }
 
     private var textFont: Font { settings.postTypeface.font(size: textSize) }
@@ -749,7 +756,7 @@ struct PostRow: View {
             .font(textFont)
             .lineSpacing(textLineSpacing)
             .foregroundStyle(Theme.primaryText)
-            .lineLimit(expanded ? nil : Self.collapsedLineLimit)
+            .lineLimit(expanded ? nil : collapsedLineLimit)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(

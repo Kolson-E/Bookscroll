@@ -89,7 +89,7 @@ struct ContextReaderView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 if let heading = model.chapterHeading(before: position) {
                                     Text(heading)
-                                        .font(AppSettings.shared.readerTypeface.font(.title3, bold: true))
+                                        .font(AppSettings.shared.postTypeface.font(.title3, bold: true))
                                         .foregroundStyle(Theme.primaryText)
                                         .padding(.top, 12)
                                         .accessibilityAddTraits(.isHeader)
@@ -206,10 +206,12 @@ private struct ReaderParagraph: View {
     }
 
     var body: some View {
-        SelectableText(
+        let font = SelectableText.postFont(dynamicTypeSize: dynamicTypeSize)
+        return SelectableText(
             text: paragraph.text,
-            font: SelectableText.readerFont(AppSettings.shared.readerTypeface),
+            font: font,
             color: UIColor(Theme.primaryText),
+            lineSpacing: SelectableText.postLineSpacing(for: font),
             highlight: partialHighlight,
             highlightColor: UIColor(Theme.highlight),
             tints: bookmarkMarks.compactMap { marker in

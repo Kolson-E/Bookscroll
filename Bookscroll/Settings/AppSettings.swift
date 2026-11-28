@@ -219,6 +219,15 @@ enum PostTextSize {
     /// Line height as in the X iPhone app: 1.25 times the text size (20.6 pt lines at 16.5 pt).
     static let lineHeightRatio: CGFloat = 1.25
     static func lineHeight(for size: CGFloat) -> CGFloat { size * lineHeightRatio }
+
+    /// The post text size in points for the current Dynamic Type size. The standard sizes keep
+    /// the size set in Settings; the accessibility sizes (Larger Accessibility Sizes) enlarge it.
+    /// The feed and the reader both use it, so a post keeps its size when it opens.
+    @MainActor
+    static func points(_ size: Double, dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        let size = CGFloat(size)
+        return dynamicTypeSize.isAccessibilitySize ? UIFontMetrics(forTextStyle: .body).scaledValue(for: size) : size
+    }
 }
 
 /// App-wide settings, stored in UserDefaults. Views read them through `AppSettings.shared`;
@@ -235,7 +244,6 @@ final class AppSettings {
         static let accent = "accentChoice"
         static let density = "density"
         static let postTypeface = "postTypeface"
-        static let readerTypeface = "readerTypeface"
         static let postTextSize = "postTextSize"
         static let focusMode = "focusMode"
         /// Stored under its old name (double tap used to like).
@@ -243,7 +251,7 @@ final class AppSettings {
         static let wordLimit = "wordLimit"
         static let scrollBackInOneBook = "scrollBackInOneBook"
         static let liveActivity = "liveActivity"
-        static let all = [theme, themeBrightness, accent, density, postTypeface, readerTypeface, postTextSize, focusMode, doubleTapToBookmark, wordLimit, liveActivity, scrollBackInOneBook]
+        static let all = [theme, themeBrightness, accent, density, postTypeface, postTextSize, focusMode, doubleTapToBookmark, wordLimit, liveActivity, scrollBackInOneBook]
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -254,7 +262,6 @@ final class AppSettings {
     var accent: AccentChoice { didSet { defaults.set(accent.rawValue, forKey: Key.accent) } }
     var density: Density { didSet { defaults.set(density.rawValue, forKey: Key.density) } }
     var postTypeface: Typeface { didSet { defaults.set(postTypeface.rawValue, forKey: Key.postTypeface) } }
-    var readerTypeface: Typeface { didSet { defaults.set(readerTypeface.rawValue, forKey: Key.readerTypeface) } }
     /// Post text size in points (half-point steps). Set it through `PostTextSize.clamped`.
     var postTextSize: Double { didSet { defaults.set(postTextSize, forKey: Key.postTextSize) } }
     /// Posts show only their text: no title line, progress line or actions.
@@ -274,7 +281,6 @@ final class AppSettings {
         accent = defaults.string(forKey: Key.accent).flatMap(AccentChoice.init) ?? .white
         density = defaults.string(forKey: Key.density).flatMap(Density.init) ?? .comfortable
         postTypeface = defaults.string(forKey: Key.postTypeface).flatMap(Typeface.init) ?? .sans
-        readerTypeface = defaults.string(forKey: Key.readerTypeface).flatMap(Typeface.init) ?? .serif
         postTextSize = defaults.object(forKey: Key.postTextSize) == nil
             ? PostTextSize.standard
             : PostTextSize.clamped(defaults.double(forKey: Key.postTextSize))
