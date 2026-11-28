@@ -518,9 +518,11 @@ final class BookscrollUITests: XCTestCase {
         reveal(item, in: app)
         XCTAssertTrue(item.waitForExistence(timeout: 5), "\(identifier) is missing")
         let label = item.label
-        let number = label.split(whereSeparator: { !$0.isNumber && $0 != "," }).first.map { $0.replacingOccurrences(of: ",", with: "") }
+        let number = label.split(whereSeparator: { !$0.isNumber && $0 != "," })
+            .first { $0.contains(where: \.isNumber) }
+            .map { $0.replacingOccurrences(of: ",", with: "") }
         let value = number.flatMap { Int($0) } ?? -1
-        print("STATS \(identifier): \(label)")
+        print("DEBUG: stats \(identifier): \(label)")
         if closing { done.tap() }
         return value
     }

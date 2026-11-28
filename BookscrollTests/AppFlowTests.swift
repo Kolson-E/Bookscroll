@@ -260,10 +260,15 @@ final class AppFlowTests: XCTestCase {
 
     func testScrollingSavesPositionsOnlyForShownPosts() throws {
         let (app, ids) = try makeApp(books: [("Alpha", 80)])
+        var clock: TimeInterval = 1_000
+        app.feed.now = { clock }
         app.feed.configure(style: .paragraph, mode: .single(ids[0]))
         let posts = app.feed.posts
         XCTAssertGreaterThan(posts.count, 12)
 
+        // The posts were on screen long enough to read.
+        for post in posts[0...10] { app.feed.postVisibility(post.id, isVisible: true) }
+        clock += 600
         app.feed.didScroll(to: posts[10].id)
         XCTAssertEqual(app.store.book(id: ids[0])?.positionOffset, posts[10].segment.charStart)
         app.feed.didScroll(to: posts[4].id)
