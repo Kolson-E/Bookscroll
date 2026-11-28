@@ -75,24 +75,29 @@ struct RootView: View {
         TabView(selection: $app.selectedTab) {
             FeedView()
                 .themedTabBar()
-                .tabItem { Label("Feed", systemImage: "text.bubble") }
+                .tabItem { Label("Feed", systemImage: "house").environment(\.symbolVariants, .none) }
                 .tag(AppModel.Tab.feed)
             LibraryView()
                 .themedTabBar()
-                .tabItem { Label("Library", systemImage: "books.vertical") }
+                .tabItem { Label("Library", systemImage: "books.vertical").environment(\.symbolVariants, .none) }
                 .tag(AppModel.Tab.library)
             ShelvesView()
                 .themedTabBar()
-                .tabItem { Label("Shelves", systemImage: "rectangle.stack") }
+                .tabItem { Label("Shelves", systemImage: "square.stack").environment(\.symbolVariants, .none) }
                 .tag(AppModel.Tab.shelves)
             SavedView()
                 .themedTabBar()
-                .tabItem { Label("Saved", systemImage: "bookmark") }
+                .tabItem { Label("Saved", systemImage: "bookmark").environment(\.symbolVariants, .none) }
                 .tag(AppModel.Tab.saved)
             SettingsView()
                 .themedTabBar()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tabItem { Label("Settings", systemImage: "gearshape").environment(\.symbolVariants, .none) }
                 .tag(AppModel.Tab.settings)
+        }
+        .background {
+            TabBarStyle(icons: TabBarIcon.all, color: UIColor(Theme.primaryText))
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
         .tint(Theme.accent)
         .preferredColorScheme(settings.theme.colorScheme)

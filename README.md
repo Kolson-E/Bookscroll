@@ -424,7 +424,10 @@ changed or deleted; books can be reordered or taken out. A book is in one set on
 reading list is in backups (`Shelves/ReadingList.swift`, `ReadingListView.swift`).
 
 As on X, the tab bar is solid in the theme's background (black on Night, white on Light) with
-a hairline on top, not iOS's grey blur.
+a hairline on top, not iOS's grey blur. Its tabs are icons only, with no names under them (VoiceOver
+still reads the names): Feed (house), Library (books), Shelves (stack), Saved (bookmark) and
+Settings (gear). Every icon is in the text colour; the selected tab's icon is filled, the
+others are outlined (`App/TabBarStyle.swift`).
 
 As on X, the feed's navigation bar and the tab bar move away while you read down and come
 back when you scroll up. They move point for point with the content, never faster or slower

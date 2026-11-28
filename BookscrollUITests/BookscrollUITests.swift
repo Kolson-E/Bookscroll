@@ -40,6 +40,33 @@ final class BookscrollUITests: XCTestCase {
         return drawn ? data.prefix(3).map(Int.init) : []
     }
 
+    /// Top and bottom (points) of the bright pixels inside `rect`: the ink of an icon or text
+    /// drawn light on a dark background. Nil when there are none.
+    private func inkExtent(_ app: XCUIApplication, in rect: CGRect) -> ClosedRange<CGFloat>? {
+        let image = XCUIScreen.main.screenshot().image
+        guard let cg = image.cgImage, app.frame.width > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let scale = CGFloat(cg.width) / app.frame.width
+        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale).integral
+        guard let crop = cg.cropping(to: pixels) else { return nil }
+        let width = crop.width, height = crop.height
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn: Bool = data.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        var rows: [Int] = []
+        for y in 0..<height {
+            let row = y * width * 4
+            if (0..<width).contains(where: { max(data[row + $0 * 4], data[row + $0 * 4 + 1], data[row + $0 * 4 + 2]) > 128 }) { rows.append(y) }
+        }
+        guard let first = rows.first, let last = rows.last else { return nil }
+        return (pixels.minY + CGFloat(first)) / scale...(pixels.minY + CGFloat(last + 1)) / scale
+    }
+
     private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 10) {
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
         wait(for: [gone], timeout: timeout)
@@ -885,6 +912,20 @@ final class BookscrollUITests: XCTestCase {
             let color = screenColor(app, at: CGPoint(x: x, y: bar.midY))
             XCTAssertEqual(color.count, 3)
             XCTAssertLessThanOrEqual(color.max() ?? 255, 8, "The tab bar is black on Night: \(color)")
+        }
+        // X's tab icons: no names under them, each icon in the middle of the bar. VoiceOver
+        // still reads the names.
+        XCTAssertEqual(app.tabBars.buttons.count, 5)
+        for name in ["Feed", "Library", "Shelves", "Saved", "Settings"] {
+            XCTAssertTrue(app.tabBars.buttons[name].exists, "\(name) tab has its VoiceOver name")
+        }
+        let feedTab = app.tabBars.buttons["Feed"].firstMatch.frame
+        let ink = inkExtent(app, in: feedTab.insetBy(dx: 4, dy: 0))
+        print("DEBUG: tab bar button \(feedTab), icon ink \(String(describing: ink))")
+        XCTAssertNotNil(ink, "The Feed icon is drawn")
+        if let ink {
+            XCTAssertLessThanOrEqual(ink.upperBound - ink.lowerBound, 30, "Only an icon, no name under it")
+            XCTAssertEqual((ink.lowerBound + ink.upperBound) / 2, feedTab.midY, accuracy: 4, "The icon is in the middle of the bar")
         }
         tab(app, "Settings")
         let sepia = app.buttons["Sepia"].firstMatch
