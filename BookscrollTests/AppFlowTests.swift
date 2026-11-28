@@ -225,6 +225,39 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(app.feed.posts.first?.segment.index, 0, "With the setting on, back to the start of the book")
     }
 
+    /// Posts on screen long enough to read count in the stats; posts that went by too fast do
+    /// not, but the place in the book still moves past them.
+    func testOnlyPostsOnScreenLongEnoughCountAsRead() throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 80)])
+        var clock: TimeInterval = 1_000
+        app.feed.now = { clock }
+        app.feed.configure(style: .paragraph, mode: .single(ids[0]))
+        let posts = app.feed.posts
+        XCTAssertGreaterThan(posts.count, 14)
+
+        // A screen of four posts read for a minute, then flicked away in one move.
+        for post in posts[0...3] { app.feed.postVisibility(post.id, isVisible: true) }
+        clock += 60
+        for post in posts[0...2] { app.feed.postVisibility(post.id, isVisible: false) }
+        app.feed.didScroll(to: posts[3].id)
+        let screen = posts[3].segment.charStart - posts[0].segment.charStart
+        XCTAssertEqual(app.stats.day(.now).characters, screen, "Read, then flicked: it all counts")
+        XCTAssertEqual(app.stats.day(.now).skimmedCharacters, 0)
+
+        // Posts 4 to 12 each go by in a tenth of a second.
+        app.feed.postVisibility(posts[3].id, isVisible: false)
+        for post in posts[4...12] {
+            app.feed.postVisibility(post.id, isVisible: true)
+            clock += 0.1
+            app.feed.postVisibility(post.id, isVisible: false)
+        }
+        app.feed.didScroll(to: posts[13].id)
+        let post3 = posts[4].segment.charStart - posts[3].segment.charStart
+        XCTAssertEqual(app.stats.day(.now).characters, screen + post3, "Only post 3, which was on screen for a minute, counts")
+        XCTAssertEqual(app.stats.day(.now).skimmedCharacters, posts[13].segment.charStart - posts[4].segment.charStart)
+        XCTAssertEqual(app.store.book(id: ids[0])?.positionOffset, posts[13].segment.charStart, "The place still moves past skimmed posts")
+    }
+
     func testScrollingSavesPositionsOnlyForShownPosts() throws {
         let (app, ids) = try makeApp(books: [("Alpha", 80)])
         app.feed.configure(style: .paragraph, mode: .single(ids[0]))

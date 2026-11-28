@@ -52,7 +52,7 @@ struct StatsView: View {
                 } header: {
                     SectionHeader("Reading")
                 } footer: {
-                    Text("Time counts while the feed moves on, with gaps of up to 2 minutes. Words are counted as 6 characters each.")
+                    Text("Only posts you had time to read count: each must stay on screen, with the feed still or moving slowly, long enough to read at 800 words a minute. Time counts while you read, with gaps of up to 2 minutes. A word is 6 characters.")
                         .foregroundStyle(Theme.secondaryText)
                 }
                 .listRowBackground(Theme.secondaryBackground)
@@ -68,6 +68,9 @@ struct StatsView: View {
 
                 Section {
                     StatRow(title: String(localized: "Speed"), value: "about \(stats.wordsPerMinute) words a minute")
+                    StatRow(title: String(localized: "Skimmed today, not counted"), value: String(localized: "\(Self.words(stats.day(.now).skimmedCharacters)) words"))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("stats.skimmed")
                     StatRow(title: String(localized: "Total reading time"), value: ReadingStats.formatReadingTime(stats.totalSeconds))
                     StatRow(title: String(localized: "Finished this year"), value: String(localized: "\(finishedThisYear) books"))
                 } footer: {
@@ -112,11 +115,11 @@ struct StatsView: View {
         let today = stats.day(.now)
         let week = stats.week()
         let streak = stats.streak()
-        let items: [(LocalizedStringKey, String)] = [
-            ("Today", ReadingStats.formatReadingTime(today.seconds)),
-            ("Words today", Self.words(today.characters)),
-            ("This week", ReadingStats.formatReadingTime(week.seconds)),
-            ("Streak", streak == 1 ? "1 day" : "\(streak) days"),
+        let items: [(LocalizedStringKey, String, String)] = [
+            ("Today", ReadingStats.formatReadingTime(today.seconds), "stats.today"),
+            ("Words today", Self.words(today.characters), "stats.words"),
+            ("This week", ReadingStats.formatReadingTime(week.seconds), "stats.week"),
+            ("Streak", streak == 1 ? "1 day" : "\(streak) days", "stats.streak"),
         ]
         let columns = dynamicTypeSize.isAccessibilitySize ? 1 : 2
         return Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 16) {
@@ -126,6 +129,7 @@ struct StatsView: View {
                         let index = row * columns + column
                         if index < items.count {
                             Tile(title: items[index].0, value: items[index].1)
+                                .accessibilityIdentifier(items[index].2)
                         }
                     }
                 }

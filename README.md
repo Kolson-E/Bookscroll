@@ -292,11 +292,18 @@ author the app shows (the file is not changed) and shows the file name, file siz
 language, and the added, last read and finished dates.
 
 **Reading stats and time left.** The feed counts the text it moves past (a book's place moving
-forward; a move of more than 20,000 characters at once is a jump and does not count). Time
-counts between two such moves when they are at most 2 minutes apart, so time with the app open
-but unused does not count, and the first move after the app goes to the background adds no
-time. Your speed is the counted text over the counted time, after 10 minutes of reading; until
-then the app uses 200 words a minute (a word is 6 characters). Each book in the Library shows
+forward; a move of more than 20,000 characters at once is a jump and does not count), but only
+the posts you had time to read. A post counts as read when it was on screen, with the feed
+still or moving slowly, long enough to read it at 800 words a minute (typical reading is about
+250; understanding falls clearly above 500 to 600). Time while the feed moves faster than 300
+points a second does not count, because moving text cannot be read. Skimmed posts add neither
+words nor time; the place in the book still moves past them, and Reading Stats shows the words
+skimmed today (`Feed/ReadingExposure.swift`). Time counts between two moves with read text
+when they are at most 2 minutes apart, so time with the app open but unused does not count,
+and the first move after the app goes to the background adds no time. Your speed is the counted
+text over the counted time, after 10 minutes of reading; until then the app uses 200 words a
+minute (a word is 6 characters). The speed is measured only from reading since the skim filter
+came in: earlier reading counted skimming. Each book in the Library shows
 "N% read · about X left" at that speed (rounded to 5 minutes, or 1 minute under 10 minutes).
 Stats are kept per day in `Application Support/ReadingStats.json`, outside the database and
 the backup.
@@ -567,7 +574,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 280 tests):
+`BookscrollTests` (XCTest, 286 tests):
 
 | Area | File |
 |---|---|
@@ -587,6 +594,7 @@ property is named `passagesOnly` because that is what it means.
 | Reader window and paging, bookmarks and their colours, likes becoming bookmarks, deletion, position saving, reading counted once | `AppFlowTests.swift` |
 | Links (round trip, bad links; opening the last book, a book, a highlight, a missing one), widget content (book read last, day change, streak, file), the app's widget data after reading, Spotlight entries, Live Activity update rules, Focus filter shelf before your own choice, dropped files (copy, name, text is not a file), String Catalog plural forms, the default New Shelf name | `PlatformTests.swift` |
 | Reading time only for short gaps, jumps ignored, pause, measured speed after 10 minutes, time left, streak, last 14 days, week, saving and loading, duration formats | `ReadingStatsTests.swift` |
+| Read or skimmed: time on screen while the feed is still or slow, the 800 words a minute rule, flicks not counted, skimmed text adds no words or time, the speed measured again from new reading | `ReadingExposureTests.swift`, `ReadingStatsTests.swift`, `AppFlowTests.swift` |
 | 50 books: key queries use an index, page and delete timings | `ScaleTests.swift` |
 | Schema V1–V3, unversioned V1 store, V1 and V2 migrations with backfill, privacy manifest, save throttle | `FoundationTests.swift` |
 | FTS5 search index: query escaping, add/search/remove, backup exclusion, backfill | `SearchIndexTests.swift` |
@@ -597,12 +605,13 @@ property is named `passagesOnly` because that is what it means.
 | Reading list: sets read in order, finished books and done sets skipped, scrolling past a book's last post finishes it, set order and one set per book, statuses, backups | `ReadingListTests.swift` |
 | Library sort and filter, title and author filing, finished books and Mix, language detection, cover storage and cache, EPUB covers (declared or from the cover page) and PDF covers, file facts, edit details, avatar photos, shelves and the shelf feed | `LibraryTests.swift` |
 
-`BookscrollUITests` (XCUITest, 28 tests) drive the app on a simulator with a seeded in-memory
+`BookscrollUITests` (XCUITest, 29 tests) drive the app on a simulator with a seeded in-memory
 library:
 
 - Empty library, Files picker, Find Books (its folder picker, from the + menu and the empty Library), bookmark, bookmark colours in Saved, Saved tab, read in context, Continue in feed,
   post style and One book thread, swipe to delete.
 - Settings: theme, accent and focus mode change the feed. White is the default accent, and the tab bar is solid black on Night.
+- Reading Stats: posts left on screen count as words read; a fast flick counts as skimmed.
 - The navigation and tab bars hide while you read down the feed and come back when you
   scroll up. Four more tests drag, flick and turn back again and again (also at the largest
   text size, after the Home Screen and after another tab); the app records every frame and

@@ -3,10 +3,14 @@ import Observation
 
 /// Reading time and amount, per day. Kept in a small JSON file beside the library.
 ///
-/// - Amount: characters the feed moved past (a book's place moving forward). A move of more
-///   than `largestStep` characters at once is a jump, not reading, and is not counted.
-/// - Time: the time between two such moves, when the gap is at most `idleGap`. The first move
-///   after a pause adds no time, so time with the app open but unused is not counted.
+/// - Amount: characters the feed moved past (a book's place moving forward) that were read,
+///   not skimmed (`ReadingExposure`). A move of more than `largestStep` characters at once is a
+///   jump, not reading, and is not counted.
+/// - Time: the time between two such moves, when the gap is at most `idleGap` and the move
+///   has read text. The first move after a pause adds no time, so time with the app open but
+///   unused is not counted; a skimmed move adds no time either.
+/// - Speed: measured only from reading recorded with the skim filter (`speedSeconds`,
+///   `speedCharacters`), so older reading, which counted skimming, does not change it.
 @MainActor
 @Observable
 final class ReadingStats {
@@ -15,9 +19,37 @@ final class ReadingStats {
         var day: String
         var seconds: Double
         var characters: Int
-        /// Characters of steps that came with time (not the first step after a pause): the
-        /// speed is these over `seconds`.
+        /// Characters of steps that came with time (not the first step after a pause).
         var timedCharacters: Int = 0
+        /// Reading time and timed characters recorded with the skim filter: the speed is
+        /// `speedCharacters` over `speedSeconds`.
+        var speedSeconds: Double = 0
+        var speedCharacters: Int = 0
+        /// Characters the feed moved past too fast to read. Not in `characters`.
+        var skimmedCharacters: Int = 0
+
+        init(day: String, seconds: Double, characters: Int, timedCharacters: Int = 0,
+             speedSeconds: Double = 0, speedCharacters: Int = 0, skimmedCharacters: Int = 0) {
+            self.day = day
+            self.seconds = seconds
+            self.characters = characters
+            self.timedCharacters = timedCharacters
+            self.speedSeconds = speedSeconds
+            self.speedCharacters = speedCharacters
+            self.skimmedCharacters = skimmedCharacters
+        }
+
+        /// Files from earlier versions lack the newer fields: they read as 0.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            day = try container.decode(String.self, forKey: .day)
+            seconds = try container.decode(Double.self, forKey: .seconds)
+            characters = try container.decode(Int.self, forKey: .characters)
+            timedCharacters = try container.decodeIfPresent(Int.self, forKey: .timedCharacters) ?? 0
+            speedSeconds = try container.decodeIfPresent(Double.self, forKey: .speedSeconds) ?? 0
+            speedCharacters = try container.decodeIfPresent(Int.self, forKey: .speedCharacters) ?? 0
+            skimmedCharacters = try container.decodeIfPresent(Int.self, forKey: .skimmedCharacters) ?? 0
+        }
     }
 
     /// Longest gap between two reading steps that still counts as reading.
@@ -53,25 +85,34 @@ final class ReadingStats {
 
     // MARK: Recording
 
-    /// The feed moved forward by `characters` at `date`.
-    func record(characters: Int, at date: Date = .now) {
+    /// The feed moved forward by `characters` at `date`, of which `readCharacters` were read
+    /// (nil: all of them). Skimmed characters are not counted, and a step with nothing read
+    /// adds no time.
+    func record(characters: Int, readCharacters: Int? = nil, at date: Date = .now) {
         guard characters > 0, characters <= Self.largestStep else { return }
+        let read = min(max(readCharacters ?? characters, 0), characters)
         var seconds: Double = 0
-        if let lastStep {
+        if let lastStep, read > 0 {
             let gap = date.timeIntervalSince(lastStep)
             if gap > 0, gap <= Self.idleGap { seconds = gap }
         }
         lastStep = date
         let key = dayKey(date)
-        let timed = seconds > 0 ? characters : 0
-        if let index = days.lastIndex(where: { $0.day == key }) {
-            days[index].seconds += seconds
-            days[index].characters += characters
-            days[index].timedCharacters += timed
+        let timed = seconds > 0 ? read : 0
+        let index: Int
+        if let found = days.lastIndex(where: { $0.day == key }) {
+            index = found
         } else {
-            days.append(Day(day: key, seconds: seconds, characters: characters, timedCharacters: timed))
+            days.append(Day(day: key, seconds: 0, characters: 0))
             days.sort { $0.day < $1.day }
+            index = days.lastIndex { $0.day == key } ?? days.count - 1
         }
+        days[index].seconds += seconds
+        days[index].characters += read
+        days[index].timedCharacters += timed
+        days[index].speedSeconds += seconds
+        days[index].speedCharacters += timed
+        days[index].skimmedCharacters += characters - read
         unsavedSteps += 1
         if unsavedSteps >= 20 { save() }
     }
@@ -93,11 +134,12 @@ final class ReadingStats {
     var totalSeconds: Double { days.reduce(0) { $0 + $1.seconds } }
     var totalCharacters: Int { days.reduce(0) { $0 + $1.characters } }
 
-    /// Measured speed, or nil while there is less than `minimumMeasuredSeconds` of reading.
+    /// Measured speed, or nil while there is less than `minimumMeasuredSeconds` of reading
+    /// recorded with the skim filter.
     var measuredCharactersPerMinute: Double? {
-        let seconds = totalSeconds
+        let seconds = days.reduce(0) { $0 + $1.speedSeconds }
         guard seconds >= Self.minimumMeasuredSeconds else { return nil }
-        let characters = days.reduce(0) { $0 + $1.timedCharacters }
+        let characters = days.reduce(0) { $0 + $1.speedCharacters }
         return characters > 0 ? Double(characters) / (seconds / 60) : nil
     }
 
@@ -131,7 +173,10 @@ final class ReadingStats {
             day: "week",
             seconds: days.reduce(0) { $0 + $1.seconds },
             characters: days.reduce(0) { $0 + $1.characters },
-            timedCharacters: days.reduce(0) { $0 + $1.timedCharacters }
+            timedCharacters: days.reduce(0) { $0 + $1.timedCharacters },
+            speedSeconds: days.reduce(0) { $0 + $1.speedSeconds },
+            speedCharacters: days.reduce(0) { $0 + $1.speedCharacters },
+            skimmedCharacters: days.reduce(0) { $0 + $1.skimmedCharacters }
         )
     }
 

@@ -177,12 +177,28 @@ struct FeedView: View {
                         actions: app.actions(for: post)
                     )
                     .onAppear { feed.postAppeared(post.id) }
+                    // Reading stats: how long the post is on screen (see `ReadingExposure`).
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onChange(of: ReadingExposure.isVisible(proxy), initial: true) { _, isVisible in
+                                    feed.postVisibility(post.id, isVisible: isVisible)
+                                }
+                        }
+                        .accessibilityHidden(true)
+                    }
+                    .onDisappear { feed.postVisibility(post.id, isVisible: false) }
                 }
                 FeedFooter(isAtEnd: feed.isAtEnd)
                     .id("feed-footer")
                     .onAppear { feed.loadMore() }
             }
             .scrollTargetLayout()
+            .background(alignment: .top) {
+                ScrollMotionObserver { feed.feedScrolled(to: $0) }
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
             .background(alignment: .top) {
                 ScrollChromeObserver(
                     isEnabled: hidesBarsOnScroll,

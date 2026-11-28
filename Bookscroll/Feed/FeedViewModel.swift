@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuartzCore
 
 @MainActor
 @Observable
@@ -18,9 +19,13 @@ final class FeedViewModel {
     /// relaunch.
     @ObservationIgnored private let defaults: UserDefaults
     static let mixTopBookKey = "mixTopBookID"
-    /// Called with the characters the feed moved past in each book (reading stats, Live
-    /// Activity).
-    @ObservationIgnored var onRead: (([UUID: Int]) -> Void)?
+    /// Called with the characters the feed moved past in each book (Live Activity), and how
+    /// many of them were read rather than skimmed (reading stats).
+    @ObservationIgnored var onRead: (([UUID: Int], Int) -> Void)?
+    /// How long each post was on screen while the feed was still or slow.
+    @ObservationIgnored let exposure = ReadingExposure()
+    /// The clock for `exposure`.
+    @ObservationIgnored var now: () -> TimeInterval = { CACurrentMediaTime() }
     /// Called with the books whose last post the reader scrolled past.
     @ObservationIgnored var onReachedEnd: (([UUID]) -> Void)?
     /// Top visible post, bound to the scroll view.
@@ -94,18 +99,57 @@ final class FeedViewModel {
         }
         let updates = engine.markShown(through: id)
         var read: [UUID: Int] = [:]
+        var readCharacters = 0
         for (bookID, offset) in updates {
             let before = store.book(id: bookID)?.positionOffset ?? offset
             store.setPosition(bookID: bookID, offset: offset)
-            if offset > before { read[bookID, default: 0] += offset - before }
+            if offset > before {
+                read[bookID, default: 0] += offset - before
+                readCharacters += self.readCharacters(bookID: bookID, from: before, to: offset)
+            }
         }
-        if !read.isEmpty { onRead?(read) }
+        if !read.isEmpty { onRead?(read, readCharacters) }
         if !updates.isEmpty { store.saveIfDue() }
         let completed = engine.takeCompletedBooks()
         if !completed.isEmpty { onReachedEnd?(completed) }
         if let index = engine.index(ofPost: id), index >= engine.posts.count - 12 {
             loadMore()
         }
+    }
+
+    // MARK: Reading or skimming
+
+    /// A post came on screen or went off it.
+    func postVisibility(_ id: String, isVisible: Bool) {
+        exposure.setVisible(id, isVisible, at: now())
+    }
+
+    /// The feed's scroll position changed.
+    func feedScrolled(to offset: CGFloat) {
+        exposure.scrolled(to: offset, at: now())
+    }
+
+    /// Of the text from `start` to `end` that the feed just moved past in one book, the
+    /// characters of the posts that were on screen long enough to read. Skimmed posts do not
+    /// count.
+    private func readCharacters(bookID: UUID, from start: Int, to end: Int) -> Int {
+        let time = now()
+        var passed = 0
+        var read = 0
+        var passedIDs: [String] = []
+        for post in posts where post.bookID == bookID {
+            let overlap = min(post.segment.charEnd, end) - max(post.segment.charStart, start)
+            guard overlap > 0 else { continue }
+            passed += overlap
+            passedIDs.append(post.id)
+            if exposure.wasRead(post.id, characters: post.segment.charEnd - post.segment.charStart, at: time) {
+                read += overlap
+            }
+        }
+        exposure.forget(passedIDs)
+        // No post covers the text (not expected): count it as read, as before.
+        guard passed > 0 else { return end - start }
+        return Int((Double(end - start) * Double(read) / Double(passed)).rounded())
     }
 
     func refresh() {
@@ -185,6 +229,7 @@ final class FeedViewModel {
             engine.loadMore()
         }
         self.engine = engine
+        exposure.reset()
         sync()
         scrolledID = posts.first?.id
     }

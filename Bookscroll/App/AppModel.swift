@@ -287,8 +287,8 @@ final class AppModel {
             self?.libraryDidChange()
         }
         importer.coverFolder = CoverCache.shared.folder
-        feed.onRead = { [weak self] reads in
-            self?.didRead(reads)
+        feed.onRead = { [weak self] reads, readCharacters in
+            self?.didRead(reads, readCharacters: readCharacters)
         }
         // Scrolling past a book's last post finishes it; in the reading list, the next set
         // starts when every book of the set is finished.
@@ -541,9 +541,10 @@ final class AppModel {
 
     // MARK: Reading, widgets, Spotlight, Live Activity
 
-    /// The feed moved past `reads` characters per book.
-    private func didRead(_ reads: [UUID: Int]) {
-        stats.record(characters: reads.values.reduce(0, +))
+    /// The feed moved past `reads` characters per book, of which `readCharacters` were read
+    /// (not skimmed).
+    private func didRead(_ reads: [UUID: Int], readCharacters: Int) {
+        stats.record(characters: reads.values.reduce(0, +), readCharacters: readCharacters)
         guard let bookID = reads.max(by: { ($0.value, $0.key.uuidString) < ($1.value, $1.key.uuidString) })?.key,
               let book = store.book(id: bookID) else { return }
         readingActivity.reading(

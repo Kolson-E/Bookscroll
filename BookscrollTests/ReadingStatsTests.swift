@@ -45,6 +45,48 @@ final class ReadingStatsTests: XCTestCase {
         XCTAssertEqual(stats.totalCharacters, 3_000)
     }
 
+    func testSkimmedTextAddsNoWordsOrTime() {
+        let stats = makeStats()
+        stats.record(characters: 600, at: date())
+        stats.record(characters: 900, readCharacters: 900, at: date(seconds: 40))
+        XCTAssertEqual(stats.day(date()).seconds, 40)
+        XCTAssertEqual(stats.day(date()).characters, 1_500)
+
+        // A flick through 5,000 characters: none read.
+        stats.record(characters: 5_000, readCharacters: 0, at: date(seconds: 42))
+        XCTAssertEqual(stats.day(date()).seconds, 40, "Skimming adds no time")
+        XCTAssertEqual(stats.day(date()).characters, 1_500, "Skimmed words do not count")
+        XCTAssertEqual(stats.day(date()).skimmedCharacters, 5_000)
+
+        // Reading again: the time since the skim counts, with the words read.
+        stats.record(characters: 1_000, readCharacters: 400, at: date(seconds: 72))
+        XCTAssertEqual(stats.day(date()).seconds, 70)
+        XCTAssertEqual(stats.day(date()).characters, 1_900)
+        XCTAssertEqual(stats.day(date()).skimmedCharacters, 5_600)
+        XCTAssertEqual(stats.day(date()).speedSeconds, 70)
+        XCTAssertEqual(stats.day(date()).speedCharacters, 1_300)
+        XCTAssertEqual(stats.week(until: date()).skimmedCharacters, 5_600)
+        stats.record(characters: 100, readCharacters: 500, at: date(seconds: 80))
+        XCTAssertEqual(stats.day(date()).characters, 2_000, "Never more read than moved past")
+    }
+
+    /// Stats saved before the skim filter: the days and times stay, but the speed is measured
+    /// again from new reading, because the old reading counted skimming.
+    func testSpeedStartsAgainAfterTheSkimFilter() throws {
+        let folder = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("ReadingStats.json")
+        let old = #"[{"day":"2026-11-03","seconds":3600,"characters":300000,"timedCharacters":300000}]"#
+        try Data(old.utf8).write(to: url)
+
+        let stats = makeStats(fileURL: url)
+        XCTAssertEqual(stats.days.count, 1)
+        XCTAssertEqual(stats.totalSeconds, 3_600, "Earlier reading time stays")
+        XCTAssertEqual(stats.days[0].skimmedCharacters, 0)
+        XCTAssertNil(stats.measuredCharactersPerMinute, "The speed is measured again")
+        XCTAssertEqual(stats.wordsPerMinute, 200)
+    }
+
     func testSpeedIsMeasuredAfterTenMinutes() {
         let stats = makeStats()
         XCTAssertNil(stats.measuredCharactersPerMinute)

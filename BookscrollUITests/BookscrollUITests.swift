@@ -484,6 +484,47 @@ final class BookscrollUITests: XCTestCase {
         }
     }
 
+    // MARK: Reading stats
+
+    /// Posts left on screen long enough count as read; a fast flick through the feed counts
+    /// as skimmed and adds no words.
+    func testReadingCountsWordsAndFlickingCountsAsSkimmed() {
+        let app = launch(sampleBooks: true)
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        // Long enough for the longest sample post (about 100 words at 800 words a minute).
+        for _ in 0..<3 {
+            Thread.sleep(forTimeInterval: 8)
+            drag(app, by: 250)
+        }
+        let readWords = statsNumber(app, "stats.words")
+        XCTAssertGreaterThan(readWords, 0, "Reading slowly counts words")
+        XCTAssertEqual(statsNumber(app, "stats.skimmed", closing: true), 0, "Nothing was skimmed")
+
+        tab(app, "Feed")
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 5))
+        for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+        XCTAssertGreaterThan(statsNumber(app, "stats.skimmed"), 0, "A fast flick counts as skimmed")
+    }
+
+    /// The first number in a Reading Stats item ("1,234 Words today" gives 1234).
+    private func statsNumber(_ app: XCUIApplication, _ identifier: String, closing: Bool = false) -> Int {
+        let done = app.buttons["stats.done"]
+        if !done.exists {
+            tab(app, "Library")
+            tapToolbarButton(app, "library.stats")
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+        }
+        let item = app.descendants(matching: .any)[identifier].firstMatch
+        reveal(item, in: app)
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(identifier) is missing")
+        let label = item.label
+        let number = label.split(whereSeparator: { !$0.isNumber && $0 != "," }).first.map { $0.replacingOccurrences(of: ",", with: "") }
+        let value = number.flatMap { Int($0) } ?? -1
+        print("STATS \(identifier): \(label)")
+        if closing { done.tap() }
+        return value
+    }
+
     // MARK: Pictures
 
     /// A book's picture shows under the post it follows, keeps its shape, opens full screen with
