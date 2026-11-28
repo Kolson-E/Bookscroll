@@ -194,6 +194,9 @@ final class FeedEngine {
     private var positionByID: [String: Int] = [:]
     private var shownPrefix = 0
     private var leadingBook: UUID?
+    /// Mix, shelves, reading list: the book whose split paragraph is not finished yet. Its
+    /// next part comes next, so no other book comes between the parts of one paragraph.
+    private var unfinishedParagraphBook: UUID?
     /// Books whose last post was shown since the last `takeCompletedBooks()`.
     private var completedBooks: [UUID] = []
 
@@ -395,6 +398,7 @@ final class FeedEngine {
         emittedIDs = shownIDs
         isAtEnd = false
         self.leadingBook = leadingBook
+        unfinishedParagraphBook = nil
         loadMore()
     }
 
@@ -500,6 +504,10 @@ final class FeedEngine {
     private func pickBook() -> UUID? {
         let candidates = activeBooks().filter { !exhausted.contains($0) }
         guard !candidates.isEmpty else { return nil }
+        if let unfinished = unfinishedParagraphBook {
+            unfinishedParagraphBook = nil
+            if candidates.contains(unfinished) { return unfinished }
+        }
         if let leading = leadingBook {
             leadingBook = nil
             if candidates.contains(leading) { return leading }
@@ -579,7 +587,16 @@ final class FeedEngine {
             } else if !segment.chapter.isEmpty {
                 post.chapterHeader = segment.chapter
             }
+        } else if piece.part > 1, let lastIndex = posts.indices.last,
+                  posts[lastIndex].bookID == segment.bookID,
+                  posts[lastIndex].segment.index == segment.index,
+                  posts[lastIndex].segment.charEnd == segment.charStart {
+            // The parts of one paragraph, together: a thread, as in One book mode.
+            post.continuesThread = true
+            posts[lastIndex].threadContinuesBelow = true
         }
+        // The rest of this paragraph comes next, before any other book.
+        unfinishedParagraphBook = piece.part < piece.partCount ? segment.bookID : nil
         emittedIDs.insert(post.id)
         positionByID[post.id] = posts.count
         posts.append(post)

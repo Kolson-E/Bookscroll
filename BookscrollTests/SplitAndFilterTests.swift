@@ -136,6 +136,28 @@ final class SplitAndFilterTests: XCTestCase {
         XCTAssertEqual(first.posts.first?.id, all[next].id)
     }
 
+    func testMixKeepsThePartsOfAParagraphTogether() {
+        let (source, books) = makeLibrary(bookCount: 4, paragraphs: 40)
+        let engine = FeedEngine(source: source, books: books, style: .paragraph, mode: .mix, seed: 7, wordLimit: .words(15))
+        // Small pages, so a paragraph's parts also cross page ends.
+        var rounds = 0
+        while !engine.isAtEnd && rounds < 5000 {
+            engine.loadMore(3)
+            rounds += 1
+        }
+        let posts = engine.posts
+        XCTAssertGreaterThan(posts.filter { $0.partCount > 1 }.count, 20, "The fixture has split paragraphs")
+        XCTAssertGreaterThan(Set(posts.map(\.bookID)).count, 1)
+        for (n, post) in posts.enumerated() where post.part < post.partCount {
+            let next = posts[n + 1]
+            XCTAssertEqual(next.bookID, post.bookID, "No other book comes between the parts of a paragraph")
+            XCTAssertEqual(next.segment.index, post.segment.index)
+            XCTAssertEqual(next.part, post.part + 1)
+            XCTAssertTrue(post.threadContinuesBelow, "The parts are joined as a thread")
+            XCTAssertTrue(next.continuesThread)
+        }
+    }
+
     // MARK: Chapter starts
 
     func testChapterStartIsMarkedOnTheFirstPostOfEachChapter() {

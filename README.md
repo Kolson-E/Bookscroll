@@ -386,7 +386,8 @@ against each background it is used on (WCAG AA, 4.5:1).
 A post over the limit continues in the next post: part one takes as many whole sentences as
 fit, part two continues from there, and so on ("1/3", "2/3", "3/3" after the chapter). A
 sentence longer than the limit is cut between words. In One book mode the parts form a
-thread. Parts are offset ranges that tile the segment, so bookmarks, highlights, the reading
+thread. In Mix, shelves and the reading list the parts also come one after another, joined
+as a thread: no other book comes between the parts of one paragraph. Parts are offset ranges that tile the segment, so bookmarks, highlights, the reading
 position and resume work inside a paragraph: if you stop after part 2, the feed resumes at
 part 3.
 
@@ -579,7 +580,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 291 tests):
+`BookscrollTests` (XCTest, 292 tests):
 
 | Area | File |
 |---|---|
