@@ -119,10 +119,10 @@ final class MainThreadWatchdog: @unchecked Sendable {
         var frames: [String] = []
         for index in 0..<count {
             let (image, symbol) = Self.name(of: addresses[index])
-            if index < 4 || image.contains("Bookscroll") {
+            if index < 12 || image.contains("Bookscroll") {
                 frames.append("\(image): \(symbol)")
             }
-            if frames.count >= 16 { break }
+            if frames.count >= 24 { break }
         }
         return frames
     }

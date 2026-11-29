@@ -785,8 +785,14 @@ struct PostRow: View {
         return text
     }
 
+    /// The post's text; plain when nothing in it is marked (most posts), which skips building
+    /// an attributed copy of the text each time the row draws.
+    private var plainOrMarkedText: Text {
+        bookmarkHighlights.isEmpty && highlights.isEmpty ? Text(verbatim: post.segment.text) : Text(markedText)
+    }
+
     private var postText: some View {
-        Text(markedText)
+        plainOrMarkedText
             .font(textFont)
             .lineSpacing(textLineSpacing)
             .foregroundStyle(Theme.primaryText)

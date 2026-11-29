@@ -622,9 +622,12 @@ The search screen comes in a later phase; this part is the engine.
   book, launch argument `-UITestLargeLibrary`) and scrolls Mix, One book, the Library, search
   and Saved, while a watchdog (`App/MainThreadWatchdog.swift`, `-UITestWatchdog`, debug
   builds only) records each time the main thread did not answer within 100 ms. The test
-  prints the stalls of each step and fails on a stall of 700 ms or more, or on more than 3 of
-  250 ms or more in one step. XCTest reads the screen between gestures on the same thread, so
-  these limits are loose.
+  prints the stalls of each step and fails on a stall of 2 seconds or more, or on more than 2
+  of 600 ms or more in one step. During a long stall the watchdog also reads the main thread's
+  stack and the test prints it, so the cause shows in the CI log. The test runs a debug build on
+  a CI simulator, where the first drawing of a screen takes about 1.2 s and XCTest reads the
+  screen between gestures on the same thread, so these limits are loose; they catch a library
+  read or an image decode on the main thread.
 
 ### Text pipeline
 
