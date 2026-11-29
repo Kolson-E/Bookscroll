@@ -126,6 +126,7 @@ final class PlatformTests: XCTestCase {
         app.feed.configure(style: .paragraph, mode: .single(ids[0]))
         let posts = app.feed.posts
         app.feed.didScroll(to: posts[5].id)
+        app.feed.settleNow()
         let snapshot = app.widgetSnapshot(books: app.store.allBooks())
         let book = try XCTUnwrap(snapshot.book)
         XCTAssertEqual(book.id, ids[0])

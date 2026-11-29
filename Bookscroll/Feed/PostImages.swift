@@ -71,22 +71,43 @@ struct PostImageTile: View {
     static let tallestAspectRatio: CGFloat = 1.25
     static let cornerRadius: CGFloat = 16
 
+    /// Wider pictures (a line of a formula, a caption drawn as a picture) are shown whole,
+    /// not cut at the sides.
+    static let widestCutAspectRatio: CGFloat = 0.2
+
     @State private var image: UIImage?
 
-    private var shownAspectRatio: CGFloat {
-        min(max(entry.aspectRatio, 0.2), Self.tallestAspectRatio)
+    /// A picture wider than `widestCutAspectRatio`, or one shown at its own size, is shown
+    /// whole; others fill the tile, cut as on X.
+    private var showsWhole: Bool {
+        entry.aspectRatio < Self.widestCutAspectRatio || entry.width < Int(Self.ownSizeBelow)
     }
+
+    private var shownAspectRatio: CGFloat {
+        let ratio = min(entry.aspectRatio, Self.tallestAspectRatio)
+        return showsWhole ? max(ratio, 0.01) : max(ratio, Self.widestCutAspectRatio)
+    }
+
+    /// Narrower pictures keep their own size (a pixel to a point), centred, as in a book: a
+    /// small figure stretched to the post's width is blurred and far too large.
+    static let ownSizeBelow: CGFloat = 320
 
     var body: some View {
         Color.clear
             .aspectRatio(1 / shownAspectRatio, contentMode: .fit)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: entry.width > 0 && entry.width < Int(Self.ownSizeBelow) ? CGFloat(entry.width) : .infinity)
             .background(Theme.secondaryBackground)
             .overlay {
                 if let image = image ?? BookImageCache.shared.cachedImage(entry, bookID: bookID, pixels: Self.feedPixels) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                    if showsWhole {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
@@ -98,6 +119,7 @@ struct PostImageTile: View {
                 guard image == nil else { return }
                 image = await BookImageCache.shared.image(entry, bookID: bookID, pixels: Self.feedPixels)
             }
+            .frame(maxWidth: .infinity)
     }
 }
 

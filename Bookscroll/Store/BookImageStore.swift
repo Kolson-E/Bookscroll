@@ -38,8 +38,20 @@ enum BookImageStore {
     static let scaledQuality: CGFloat = 0.92
     /// Formats whose bytes are kept as they are.
     static let keptTypes: [UTType] = [.jpeg, .png, .gif, .heic, .webP]
-    /// Smaller images (rules, ornaments, letters drawn as images) are left out.
-    static let minimumSide = 40
+    /// Images whose longest side is under this are decoration (dots, bullets, a letter drawn
+    /// as an image) and are left out. Small pictures larger than that are kept: a formula, a
+    /// small figure or a sign that a note or caption refers to.
+    static let smallestKeptSide = 24
+    /// Thinner images (spacers, lines) are left out.
+    static let thinnestKeptSide = 8
+
+    /// True for an image too small or too thin to be more than decoration: dots, spacers and
+    /// rules (a line at least 12 times as long as it is thick, under 24 pixels thick).
+    static func isDecoration(width: Int, height: Int) -> Bool {
+        let longest = max(width, height), shortest = min(width, height)
+        if longest < smallestKeptSide || shortest < thinnestKeptSide { return true }
+        return shortest < smallestKeptSide && longest >= shortest * 12
+    }
     static let manifestName = "images.json"
 
     /// UI tests use a temporary folder (set before anything reads it).
@@ -76,7 +88,7 @@ enum BookImageStore {
         if let orientation = properties[kCGImagePropertyOrientation] as? UInt32, (5...8).contains(orientation) {
             swap(&width, &height)
         }
-        guard width >= minimumSide, height >= minimumSide else { return nil }
+        guard !isDecoration(width: width, height: height) else { return nil }
 
         let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
         let withinLimits = max(width, height) <= maximumPixelSize && data.count <= maximumKeptBytes

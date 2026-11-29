@@ -248,6 +248,7 @@ final class AppFlowTests: XCTestCase {
         clock += 60
         for post in posts[0...2] { app.feed.postVisibility(post.id, isVisible: false) }
         app.feed.didScroll(to: posts[3].id)
+        app.feed.settleNow()
         let screen = posts[3].segment.charStart - posts[0].segment.charStart
         XCTAssertEqual(app.stats.day(.now).characters, screen, "Read, then flicked: it all counts")
         XCTAssertEqual(app.stats.day(.now).skimmedCharacters, 0)
@@ -260,6 +261,7 @@ final class AppFlowTests: XCTestCase {
             app.feed.postVisibility(post.id, isVisible: false)
         }
         app.feed.didScroll(to: posts[13].id)
+        app.feed.settleNow()
         let post3 = posts[4].segment.charStart - posts[3].segment.charStart
         XCTAssertEqual(app.stats.day(.now).characters, screen + post3, "Only post 3, which was on screen for a minute, counts")
         XCTAssertEqual(app.stats.day(.now).skimmedCharacters, posts[13].segment.charStart - posts[4].segment.charStart)
@@ -278,8 +280,10 @@ final class AppFlowTests: XCTestCase {
         for post in posts[0...10] { app.feed.postVisibility(post.id, isVisible: true) }
         clock += 600
         app.feed.didScroll(to: posts[10].id)
+        app.feed.settleNow()
         XCTAssertEqual(app.store.book(id: ids[0])?.positionOffset, posts[10].segment.charStart)
         app.feed.didScroll(to: posts[4].id)
+        app.feed.settleNow()
         XCTAssertEqual(app.store.book(id: ids[0])?.positionOffset, posts[10].segment.charStart, "Scrolling back never moves the position back")
         XCTAssertEqual(app.stats.totalCharacters, posts[10].segment.charStart, "Reading stats count the text moved past, once")
 

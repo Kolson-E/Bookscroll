@@ -188,6 +188,7 @@ final class ReadingListTests: XCTestCase {
         XCTAssertEqual(app.feed.title, "Set 1")
         app.feed.scrolledID = posts[4].id
         app.feed.didScroll(to: posts[4].id)
+        app.feed.settleNow()
         XCTAssertNotNil(app.store.book(id: first)?.finishedAt, "Scrolling past the last post finishes the book")
         XCTAssertNil(app.store.book(id: second)?.finishedAt)
         XCTAssertEqual(app.feed.title, "Set 2", "The title follows the set at the top")

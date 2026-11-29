@@ -95,18 +95,27 @@ enum HTMLTextExtractor {
         return builder.blocks
     }
 
-    /// The image an `img` or SVG `image` element shows. Inline `data:` images are left out.
+    /// The image an `img` or SVG `image` element shows: a file in the book, or an image inside
+    /// the page (`data:`). An `img` without `src` uses the first picture of its `srcset`.
     static func image(name: String, attributes: [String: String]) -> HTMLImage? {
         let source: String?
         switch OPFParser.localName(name) {
-        case "img": source = attributes["src"]
+        case "img":
+            let src = attributes["src"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            source = src.isEmpty ? attributes["srcset"].flatMap(firstSrcsetSource) : src
         case "image": source = attributes["xlink:href"] ?? attributes["href"]
         default: return nil
         }
-        guard let source = source?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty,
-              !source.lowercased().hasPrefix("data:") else { return nil }
+        guard let source = source?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty else { return nil }
         let alt = TextUtils.singleLine(attributes["alt"] ?? "")
         return HTMLImage(source: source, alt: alt)
+    }
+
+    /// "a.png 1x, b.png 2x" gives "a.png".
+    static func firstSrcsetSource(_ srcset: String) -> String? {
+        let first = srcset.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let url = first.split(separator: " ").first.map(String.init) ?? ""
+        return url.isEmpty ? nil : url
     }
 
     static func headingLevel(of element: String) -> Int? {

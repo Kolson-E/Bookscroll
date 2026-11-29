@@ -645,14 +645,17 @@ The search screen comes in a later phase; this part is the engine.
   give no text. Chapter label: first `h1`–`h3` of the document, otherwise the EPUB 3 navigation
   document (or the EPUB 2 NCX). Every heading updates the label for the paragraphs after it;
   headings are never posts.
-- **EPUB pictures** (`img` and SVG `image`): each picture goes after the paragraph it is in or
+- **EPUB pictures** (`img`, with `srcset` when there is no `src`, SVG `image`, and base64
+  `data:` images inside the page): each picture goes after the paragraph it is in or
   follows, so its post shows the text and then the picture, and the next post goes on with the
   book. A Passages post ends at a picture. A picture before any text follows the first
   paragraph; a page with only a picture (under 40 words) adds its picture after the last
-  paragraph before it. Left out: the cover (the cover image and a short cover page), inline
-  `data:` images, files that are missing or that ImageIO cannot read (SVG files), pictures under
-  40 pixels on a side (rules, ornaments), and any picture used three times or more (chapter
-  ornaments). Pictures are almost never encoded again: JPEG, PNG, GIF, HEIC and WebP up to
+  paragraph before it. Left out: the cover (the cover image and a short cover page), files
+  that are missing or that ImageIO cannot read (SVG files), decoration (under 24 pixels on the
+  longest side, under 8 pixels thick, or a rule under 24 pixels thick and 12 times as long), and
+  any picture used three times or more (chapter ornaments). Small pictures (a formula, a small
+  figure a note refers to) are kept and shown at their own size, a pixel to a point, not
+  stretched; a picture wider than 5:1 is shown whole, not cut. Pictures are almost never encoded again: JPEG, PNG, GIF, HEIC and WebP up to
   4096 pixels and 10 MB keep their original bytes (a rotated photo too: its rotation tag is
   applied when it is shown); TIFF, BMP and other formats become PNG, which is lossless. Only a
   picture over 4096 pixels or 10 MB is scaled down to 4096 pixels (JPEG at quality 0.92, or PNG

@@ -218,7 +218,10 @@ final class AppModel {
         case settings
     }
 
-    var selectedTab: Tab = .feed
+    var selectedTab: Tab = .feed {
+        // What the last swipe changed is shown in the other tabs at once.
+        didSet { if oldValue == .feed && selectedTab != .feed { feed.settleNow() } }
+    }
     /// Shows the Files picker. The Library toolbar and both empty states set it.
     var isImporterPresented = false
     /// Shows Find Books (the book files in the folders the reader allowed).
@@ -290,8 +293,8 @@ final class AppModel {
             self?.importedBook()
         }
         importer.coverFolder = CoverCache.shared.folder
-        feed.onRead = { [weak self] reads, readCharacters in
-            self?.didRead(reads, readCharacters: readCharacters)
+        feed.onRead = { [weak self] reads, readCharacters, date in
+            self?.didRead(reads, readCharacters: readCharacters, at: date)
         }
         // Scrolling past a book's last post finishes it; in the reading list, the next set
         // starts when every book of the set is finished.
@@ -595,8 +598,8 @@ final class AppModel {
     /// The book read most in the last move, for the Live Activity when the feed settles.
     @ObservationIgnored private var activityBookID: UUID?
 
-    private func didRead(_ reads: [UUID: Int], readCharacters: Int) {
-        stats.record(characters: reads.values.reduce(0, +), readCharacters: readCharacters)
+    private func didRead(_ reads: [UUID: Int], readCharacters: Int, at date: Date) {
+        stats.record(characters: reads.values.reduce(0, +), readCharacters: readCharacters, at: date)
         if let bookID = reads.max(by: { ($0.value, $0.key.uuidString) < ($1.value, $1.key.uuidString) })?.key {
             activityBookID = bookID
         }

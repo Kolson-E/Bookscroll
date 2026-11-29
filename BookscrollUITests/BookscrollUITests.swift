@@ -1133,6 +1133,14 @@ final class BookscrollUITests: XCTestCase {
                 app.swipeUp()
             }
         }
+        // Reading: a post stays on screen for a while, then the next one comes. The place is
+        // saved while the feed is still, so the swipe after a pause is as smooth as the others.
+        step("after a pause") {
+            for _ in 0..<4 {
+                RunLoop.current.run(until: Date().addingTimeInterval(6))
+                app.swipeUp()
+            }
+        }
         step("one book") {
             openToolbarMenu(app, "Feed mode", choice: "The Long Road").tap()
             XCTAssertTrue(app.navigationBars["The Long Road"].waitForExistence(timeout: 10))

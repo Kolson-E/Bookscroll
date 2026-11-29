@@ -23,9 +23,10 @@ final class FeedViewModel {
     /// relaunch.
     @ObservationIgnored private let defaults: UserDefaults
     static let mixTopBookKey = "mixTopBookID"
-    /// Called with the characters the feed moved past in each book (Live Activity), and how
-    /// many of them were read rather than skimmed (reading stats).
-    @ObservationIgnored var onRead: (([UUID: Int], Int) -> Void)?
+    /// Called with the characters the feed moved past in each book (Live Activity), how
+    /// many of them were read rather than skimmed (reading stats), and when. Called when the
+    /// feed settles, once for each step, in order.
+    @ObservationIgnored var onRead: (([UUID: Int], Int, Date) -> Void)?
     /// How long each post was on screen while the feed was still or slow.
     @ObservationIgnored let exposure = ReadingExposure()
     /// The clock for `exposure`.
@@ -41,6 +42,14 @@ final class FeedViewModel {
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     /// When the feed last moved (`now` clock).
     @ObservationIgnored private var lastMotion: TimeInterval = 0
+    /// What the swipe changed, kept in memory until the feed settles. Nothing in the library,
+    /// the stats or the settings changes while a post moves: each such change makes SwiftUI
+    /// update the views that show it (the Library list sorts by last read, its rows show the
+    /// time left), and that work took frames from the swipe.
+    @ObservationIgnored private var pendingPositions: [UUID: Int] = [:]
+    @ObservationIgnored private var pendingReads: [(reads: [UUID: Int], readCharacters: Int, date: Date)] = []
+    @ObservationIgnored private var pendingFinished: [UUID] = []
+    @ObservationIgnored private var pendingTopBook: UUID?
     /// Top visible post, bound to the scroll view.
     var scrolledID: String?
     /// Settings › "Scroll back through the book": One book mode loads earlier posts back to the
@@ -112,23 +121,23 @@ final class FeedViewModel {
     func didScroll(to id: String?) {
         guard let id, let engine else { return }
         if mode == .mix, let post = engine.index(ofPost: id).map({ engine.posts[$0] }) {
-            defaults.set(post.bookID.uuidString, forKey: Self.mixTopBookKey)
+            pendingTopBook = post.bookID
         }
         let updates = engine.markShown(through: id)
         var read: [UUID: Int] = [:]
         var readCharacters = 0
         for (bookID, offset) in updates {
-            let before = store.book(id: bookID)?.positionOffset ?? offset
-            store.setPosition(bookID: bookID, offset: offset)
+            let before = pendingPositions[bookID] ?? store.book(id: bookID)?.positionOffset ?? offset
+            pendingPositions[bookID] = offset
             if offset > before {
                 read[bookID, default: 0] += offset - before
                 readCharacters += self.readCharacters(bookID: bookID, from: before, to: offset)
             }
         }
-        if !read.isEmpty { onRead?(read, readCharacters) }
-        if !updates.isEmpty { scheduleSettle() }
+        if !read.isEmpty { pendingReads.append((read, readCharacters, .now)) }
         let completed = engine.takeCompletedBooks()
-        if !completed.isEmpty { onReachedEnd?(completed) }
+        pendingFinished += completed
+        if pendingTopBook != nil || !updates.isEmpty || !completed.isEmpty { scheduleSettle() }
         if let index = engine.index(ofPost: id), index >= engine.posts.count - 12 {
             loadMore()
         }
@@ -165,18 +174,43 @@ final class FeedViewModel {
             }
             guard let self else { return }
             self.settleTask = nil
-            self.store.save()
-            self.onSettled?()
+            self.applyPending()
         }
     }
 
-    /// Runs the pending save now (the app is leaving the front, tests).
+    /// Applies what the swipe changed now (the app leaves the front or the feed tab, the feed
+    /// is rebuilt, tests).
     func settleNow() {
         guard let task = settleTask else { return }
         task.cancel()
         settleTask = nil
+        applyPending()
+    }
+
+    /// The feed stood still: the places, the stats steps and the finished books of the swipe
+    /// go into the library, which is saved.
+    private func applyPending() {
+        if let book = pendingTopBook {
+            defaults.set(book.uuidString, forKey: Self.mixTopBookKey)
+        }
+        let positions = pendingPositions
+        let reads = pendingReads
+        let finished = pendingFinished
+        discardPending()
+        for (bookID, offset) in positions {
+            store.setPosition(bookID: bookID, offset: offset)
+        }
+        for step in reads { onRead?(step.reads, step.readCharacters, step.date) }
+        if !finished.isEmpty { onReachedEnd?(finished) }
         store.save()
         onSettled?()
+    }
+
+    private func discardPending() {
+        pendingTopBook = nil
+        pendingPositions = [:]
+        pendingReads = []
+        pendingFinished = []
     }
 
     /// Of the text from `start` to `end` that the feed just moved past in one book, the
@@ -232,6 +266,7 @@ final class FeedViewModel {
 
     /// Takes a book out of the feed right away (before it is deleted).
     func removeBook(_ id: UUID) {
+        settleNow()
         guard let engine else { return }
         let remaining = books.filter { $0.id != id }
         if case let .single(selected) = mode, selected == id {
@@ -247,6 +282,7 @@ final class FeedViewModel {
 
     /// "Continue in feed from here": move the book to `offset` and show the feed from there.
     func jump(bookID: UUID, offset: Int) {
+        settleNow()
         store.setPosition(bookID: bookID, offset: offset)
         store.save()
         if engine == nil { rebuild() }
@@ -259,11 +295,16 @@ final class FeedViewModel {
 
     /// Starts the feed again from the places stored in the library (after a restore).
     func reloadFromLibrary() {
+        // The places of the library before the restore no longer apply.
+        settleTask?.cancel()
+        settleTask = nil
+        discardPending()
         guard configured else { return }
         rebuild()
     }
 
     private func rebuild(excluding excluded: UUID? = nil) {
+        settleNow()
         store.invalidateBooks()
         books = store.feedBooks().filter { $0.id != excluded }
         if case let .single(id) = mode, !books.contains(where: { $0.id == id }) {

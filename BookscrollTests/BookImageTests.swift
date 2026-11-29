@@ -53,7 +53,8 @@ final class BookImageTests: XCTestCase {
             HTMLBlock(text: "", headingLevel: nil, image: HTMLImage(source: "b.jpg", alt: "")),
             HTMLBlock(text: "", headingLevel: nil, image: HTMLImage(source: "c.jpeg", alt: "")),
             HTMLBlock(text: "After.", headingLevel: nil),
-        ], "An image inside a paragraph follows its text; inline data images are left out")
+            HTMLBlock(text: "", headingLevel: nil, image: HTMLImage(source: "data:image/png;base64,AAAA", alt: "")),
+        ], "An image inside a paragraph follows its text, also an image inside the page")
         XCTAssertEqual(HTMLTextExtractor.blocks(from: html).map(\.text), ["Before the picture.", "After."], "Without `images`, text only")
     }
 
@@ -136,7 +137,66 @@ final class BookImageTests: XCTestCase {
         XCTAssertEqual(clear.file.pathExtension, "png", "Transparency stays (PNG)")
 
         XCTAssertNil(BookImageStore.prepare(Self.picture(width: 300, height: 20), name: "d", in: staging), "A thin rule is decoration")
+        XCTAssertNil(BookImageStore.prepare(Self.picture(width: 12, height: 12), name: "f", in: staging), "A dot is decoration")
+        XCTAssertNil(BookImageStore.prepare(Self.picture(width: 400, height: 4), name: "g", in: staging), "A line is decoration")
+        for (n, size) in [(200, 30), (32, 32), (120, 36), (30, 60)].enumerated() {
+            let kept = BookImageStore.prepare(Self.picture(width: size.0, height: size.1), name: "small\(n)", in: staging)
+            XCTAssertEqual(kept.map { [$0.width, $0.height] }, [size.0, size.1], "A small picture (\(size.0) × \(size.1), a formula or a small figure) is kept")
+        }
         XCTAssertNil(BookImageStore.prepare(Data("<svg/>".utf8), name: "e", in: staging), "Not an image ImageIO shows")
+    }
+
+    func testSmallPicturesKeepTheirOwnSizeInTheReader() {
+        let small = BookImageEntry(offset: 1, file: "0.png", width: 200, height: 30, alt: "")
+        XCTAssertEqual(ReaderDocument.pictureSize(small, width: 350), CGSize(width: 200, height: 30), "Not stretched to the width")
+        let large = BookImageEntry(offset: 1, file: "1.png", width: 1000, height: 500, alt: "")
+        XCTAssertEqual(ReaderDocument.pictureSize(large, width: 350), CGSize(width: 350, height: 175), "A large picture fills the width")
+    }
+
+    func testDataLinksGiveTheirBytes() {
+        let png = Self.picture(width: 60, height: 40, transparent: true)
+        let link = "data:image/png;base64," + png.base64EncodedString()
+        XCTAssertEqual(EPUBParser.dataURIBytes(link), png)
+        XCTAssertEqual(EPUBParser.dataURIBytes("DATA:image/png;BASE64," + png.base64EncodedString(options: .lineLength64Characters)), png, "Any case, with line breaks")
+        XCTAssertNil(EPUBParser.dataURIBytes("data:image/svg+xml,%3Csvg%2F%3E"), "Not base64")
+        XCTAssertNil(EPUBParser.dataURIBytes("../Images/a.png"))
+        XCTAssertEqual(HTMLTextExtractor.image(name: "img", attributes: ["srcset": "a.png 1x, b.png 2x"])?.source, "a.png", "srcset when there is no src")
+    }
+
+    /// Small pictures, pictures inside the page and pictures by srcset are all kept: a note
+    /// or caption that refers to a picture always has it.
+    func testAnEPUBsSmallAndEmbeddedPicturesAreKept() throws {
+        let url = folder.appendingPathComponent("small.epub")
+        let embedded = Self.picture(width: 90, height: 60, transparent: true)
+        let opf = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">y</dc:identifier><dc:title>Small</dc:title></metadata>
+          <manifest><item id="c1" href="Text/one.xhtml" media-type="application/xhtml+xml"/></manifest>
+          <spine><itemref idref="c1"/></spine>
+        </package>
+        """
+        let one = Self.page("""
+        <h1>One</h1>
+        <p>\(Self.filler) <img src="../Images/formula.png" alt="Formula"/></p>
+        <p>\(Self.filler)</p>
+        <p><img src="data:image/png;base64,\(embedded.base64EncodedString())" alt="Embedded"/></p>
+        <p class="note">1. See the picture above. \(Self.filler)</p>
+        <p><img srcset="../Images/sign.png 1x, ../Images/sign@2x.png 2x" alt="Sign"/></p>
+        <p>\(Self.filler)</p>
+        """)
+        try ZipWriter.write(entries: [
+            ("mimetype", Data("application/epub+zip".utf8)),
+            ("META-INF/container.xml", Data(EPUBFixture.container.utf8)),
+            ("OEBPS/content.opf", Data(opf.utf8)),
+            ("OEBPS/Text/one.xhtml", Data(one.utf8)),
+            ("OEBPS/Images/formula.png", Self.picture(width: 180, height: 28, transparent: true)),
+            ("OEBPS/Images/sign.png", Self.picture(width: 32, height: 32, transparent: true)),
+        ], to: url)
+        let parsed = try BookImporter.parse(url: url) { _ in }
+        XCTAssertEqual(parsed.images.map(\.alt), ["Formula", "Embedded", "Sign"])
+        XCTAssertEqual(parsed.images.map { [$0.width, $0.height] }, [[180, 28], [90, 60], [32, 32]])
+        XCTAssertEqual(parsed.paragraphs.flatMap(\.images), [0, 1, 2])
     }
 
     /// Image data in another format, made from a picture, with an optional rotation tag.

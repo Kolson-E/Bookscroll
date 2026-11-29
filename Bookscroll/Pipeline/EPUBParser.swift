@@ -122,9 +122,16 @@ enum EPUBBookParser {
                         leadingImages = []
                         paragraphs.append(paragraph)
                     case let .image(image):
-                        let imagePath = EPUBPath.resolve(image.source, relativeTo: directory)
-                        guard !isCoverPage, imagePath != package.coverPath else { continue }
-                        imageRefs.append(ImageReference(path: imagePath, alt: image.alt))
+                        guard !isCoverPage else { continue }
+                        if image.source.lowercased().hasPrefix("data:") {
+                            // An image inside the page: its bytes are in the link.
+                            guard let data = Self.dataURIBytes(image.source) else { continue }
+                            imageRefs.append(ImageReference(path: image.source, alt: image.alt, inline: data))
+                        } else {
+                            let imagePath = EPUBPath.resolve(image.source, relativeTo: directory)
+                            guard imagePath != package.coverPath else { continue }
+                            imageRefs.append(ImageReference(path: imagePath, alt: image.alt))
+                        }
                         if paragraphs.isEmpty {
                             leadingImages.append(imageRefs.count - 1)
                         } else {
@@ -154,8 +161,21 @@ enum EPUBBookParser {
 
     /// An image the text points to, before it is read from the archive.
     struct ImageReference: Equatable {
+        /// Archive path, or the whole `data:` link of an image inside the page.
         var path: String
         var alt: String
+        /// The bytes of an image inside the page.
+        var inline: Data? = nil
+    }
+
+    /// The bytes of a base64 `data:` link ("data:image/png;base64,iVBOR…"). Nil for other
+    /// links.
+    static func dataURIBytes(_ link: String) -> Data? {
+        guard link.lowercased().hasPrefix("data:"), let comma = link.firstIndex(of: ",") else { return nil }
+        let header = link[link.index(link.startIndex, offsetBy: 5)..<comma].lowercased()
+        guard header.hasSuffix(";base64") else { return nil }
+        let body = link[link.index(after: comma)...].removingPercentEncoding ?? String(link[link.index(after: comma)...])
+        return Data(base64Encoded: body, options: .ignoreUnknownCharacters)
     }
 
     /// The same image this many times or more is decoration (an ornament at each chapter).
@@ -174,7 +194,7 @@ enum EPUBBookParser {
         for (index, ref) in refs.enumerated() where uses[ref.path, default: 0] < decorationRepeats {
             let image: ParsedImage? = autoreleasepool {
                 if let done = prepared[ref.path] { return done.map { ParsedImage(file: $0.file, width: $0.width, height: $0.height, alt: ref.alt) } }
-                let result = (try? archive.data(at: ref.path))
+                let result = (ref.inline ?? (try? archive.data(at: ref.path)))
                     .flatMap { BookImageStore.prepare($0, name: "\(images.count)", in: folder) }
                     .map { ParsedImage(file: $0.file, width: $0.width, height: $0.height, alt: ref.alt) }
                 prepared[ref.path] = .some(result)
