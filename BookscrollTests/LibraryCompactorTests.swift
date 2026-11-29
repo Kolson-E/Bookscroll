@@ -23,7 +23,7 @@ final class LibraryCompactorTests: XCTestCase {
 
     private func texts(of bookID: UUID, in container: ModelContainer) throws -> [String] {
         let descriptor = FetchDescriptor<Segment>(predicate: #Predicate { $0.bookID == bookID }, sortBy: [SortDescriptor(\.indexKey)])
-        return try ModelContext(container).fetch(descriptor).map(\.text)
+        return try ModelContext(container).fetch(descriptor).map(\.resolvedText)
     }
 
     func testDeletedBooksGiveTheirSpaceBackAndKeptBooksAreUnchanged() throws {

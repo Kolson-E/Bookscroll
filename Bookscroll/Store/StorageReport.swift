@@ -15,7 +15,8 @@ struct StorageReport: Equatable, Sendable {
         let bytes: Int64
     }
 
-    /// The library database with its `-wal` and `-shm` files.
+    /// The library database with its `-wal` and `-shm` files, and the books' text
+    /// (`BookTextStore`).
     var database: Int64
     var searchIndex: Int64
     var covers: Int64
@@ -42,11 +43,13 @@ struct StorageReport: Equatable, Sendable {
         var covers: URL
         /// The images inside books (`BookImageStore`), counted with the covers.
         var bookImages: URL? = nil
+        /// The books' text (`BookTextStore`), counted with the database.
+        var bookText: URL? = nil
     }
 
     /// Measures the files. Runs file system calls; call it off the main thread.
     static func measure(books: [BookFacts], at locations: Locations) -> StorageReport {
-        let database = locations.database.map(sqliteSize) ?? 0
+        let database = (locations.database.map(sqliteSize) ?? 0) + (locations.bookText.map(size(of:)) ?? 0)
         let searchIndex = locations.searchIndex.map(sqliteSize) ?? 0
         let covers = size(of: locations.covers) + (locations.bookImages.map(size(of:)) ?? 0)
         let totalCharacters = books.reduce(0) { $0 + max($1.characters, 0) }

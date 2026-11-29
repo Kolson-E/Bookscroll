@@ -1,0 +1,167 @@
+import SwiftData
+import XCTest
+@testable import Bookscroll
+
+/// Each book's text stored once, compressed, with posts as places in it; older books
+/// converted only when every post is rebuilt byte for byte.
+final class TextStorageTests: XCTestCase {
+    private var folder: URL!
+    private var savedDirectory: URL!
+    private var defaults: UserDefaults!
+
+    override func setUpWithError() throws {
+        folder = try Fixtures.temporaryDirectory()
+        savedDirectory = BookTextStore.directory
+        BookTextStore.directory = folder.appendingPathComponent("BookText", isDirectory: true)
+        defaults = UserDefaults(suiteName: "TextStorageTests-\(UUID().uuidString)")
+    }
+
+    override func tearDownWithError() throws {
+        BookTextStore.directory = savedDirectory
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func parsed(_ title: String, paragraphs: Int, seed: Int = 1) -> ParsedBook {
+        ParsedBook(title: title, author: "Tester", format: .epub,
+                   paragraphs: Fixtures.paragraphs(count: paragraphs, chapterEvery: 12, seed: seed),
+                   passagesOnly: false, note: nil)
+    }
+
+    private func rows(_ bookID: UUID, in container: ModelContainer) throws -> [Segment] {
+        try ModelContext(container).fetch(FetchDescriptor<Segment>(predicate: #Predicate { $0.bookID == bookID }, sortBy: [SortDescriptor(\.indexKey)]))
+    }
+
+    /// Every post as the feed and the reader see it.
+    private func records(_ bookID: UUID, in container: ModelContainer) throws -> [SegmentRecord] {
+        try rows(bookID, in: container).map(SegmentRecord.init)
+    }
+
+    private func expected(_ segmented: SegmentedBook) -> [String] {
+        (segmented.paragraphs + segmented.passages).map(\.text)
+    }
+
+    // MARK: Import
+
+    func testAnImportStoresTheTextOnceAndEveryPostReadsTheSame() throws {
+        let container = try Fixtures.makeContainer()
+        let book = parsed("Once", paragraphs: 900)
+        let segmented = Segmenter.segment(book.paragraphs)
+        let id = try BookWriter.write(parsed: book, segmented: segmented, into: ModelContext(container))
+
+        XCTAssertTrue(try rows(id, in: container).allSatisfy { $0.text.isEmpty }, "The rows keep only their places")
+        let texts = try records(id, in: container).map(\.text)
+        XCTAssertEqual(texts.count, expected(segmented).count)
+        XCTAssertTrue(zip(texts, expected(segmented)).allSatisfy { $0.utf8.elementsEqual($1.utf8) }, "Byte for byte")
+
+        let stored = BookTextStore.totalSize()
+        let copies = expected(segmented).reduce(0) { $0 + $1.utf8.count }
+        print("DEBUG: text \(copies) bytes in rows before, \(stored) bytes stored once")
+        XCTAssertLessThan(stored, copies / 4, "Once instead of twice, and compressed")
+
+        let fullText = try ReadingStateIO.fullText(of: XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<Book>()).first), in: ModelContext(container))
+        XCTAssertEqual(fullText as String, segmented.normalizedText)
+    }
+
+    func testPartsEndAtParagraphStartsAndRangesCrossThem() throws {
+        let book = parsed("Parts", paragraphs: 1200, seed: 4)
+        let segmented = Segmenter.segment(book.paragraphs)
+        let id = UUID()
+        let starts = segmented.paragraphs.map(\.charStart)
+        let manifest = try BookTextStore.write(text: segmented.normalizedText, paragraphStarts: starts, bookID: id)
+        XCTAssertGreaterThan(manifest.chunks.count, 3)
+        XCTAssertTrue(manifest.chunks.dropFirst().allSatisfy { Set(starts).contains($0.start) }, "Cut only where a paragraph starts")
+        XCTAssertEqual(manifest.chunks.last?.end, (segmented.normalizedText as NSString).length)
+
+        let full = segmented.normalizedText as NSString
+        let boundary = manifest.chunks[1].start
+        let store = BookTextStore()
+        XCTAssertEqual(store.range(bookID: id, start: boundary - 50, end: boundary + 50),
+                       full.substring(with: NSRange(location: boundary - 50, length: 100)), "Across two parts")
+        XCTAssertEqual(store.fullText(bookID: id), segmented.normalizedText)
+        XCTAssertNil(store.range(bookID: UUID(), start: 0, end: 10), "A book without stored text")
+    }
+
+    func testAPostWhoseTextCannotBeRebuiltKeepsItsText() throws {
+        let book = parsed("Odd", paragraphs: 30)
+        let segmented = Segmenter.segment(book.paragraphs)
+        var posts: [TextStorage.Post] = segmented.paragraphs.map { ($0.style, $0.charStart, $0.charEnd, $0.text) }
+        posts[3].text += " (edited)"
+        let id = UUID()
+        XCTAssertFalse(TextStorage.storeOnce(text: segmented.normalizedText, paragraphStarts: posts.map(\.start), posts: posts, bookID: id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: BookTextStore.folder(bookID: id).path), "Nothing left behind")
+    }
+
+    // MARK: Converting older books
+
+    func testOlderBooksAreConvertedByteForByte() throws {
+        let container = try Fixtures.makeContainer()
+        let book = parsed("Older", paragraphs: 700, seed: 2)
+        let segmented = Segmenter.segment(book.paragraphs)
+        let id = try BookWriter.write(parsed: book, segmented: segmented, into: ModelContext(container), storesTextOnce: false)
+        let before = try records(id, in: container)
+        XCTAssertTrue(try rows(id, in: container).allSatisfy { !$0.text.isEmpty }, "Stored the old way")
+
+        let result = TextStorage.migrate(container: container, defaults: defaults)
+        XCTAssertEqual(result, TextStorage.MigrationResult(converted: 1, kept: 0, failed: 0))
+        XCTAssertTrue(try rows(id, in: container).allSatisfy { $0.text.isEmpty })
+        let after = try records(id, in: container)
+        XCTAssertEqual(after, before)
+        XCTAssertTrue(zip(after, before).allSatisfy { $0.text.utf8.elementsEqual($1.text.utf8) })
+        XCTAssertTrue(defaults.bool(forKey: TextStorage.migratedKey))
+
+        // A converted book is not converted again.
+        XCTAssertEqual(TextStorage.migrateBook(id: id, ordinal: 1, total: segmented.totalCharacters, container: container), .notNeeded)
+    }
+
+    func testAnOlderBookThatDoesNotMatchKeepsItsText() throws {
+        let container = try Fixtures.makeContainer()
+        let book = parsed("Mismatch", paragraphs: 40, seed: 3)
+        let segmented = Segmenter.segment(book.paragraphs)
+        let id = try BookWriter.write(parsed: book, segmented: segmented, into: ModelContext(container), storesTextOnce: false)
+        // A passage whose text is not its range of the book's text (an older importer, say).
+        let context = ModelContext(container)
+        let passage = try XCTUnwrap(try context.fetch(FetchDescriptor<Segment>(predicate: #Predicate { $0.bookID == id && $0.styleRaw == 1 })).first)
+        passage.text += " Extra words."
+        try context.save()
+        let before = try records(id, in: container)
+
+        let result = TextStorage.migrate(container: container, defaults: defaults)
+        XCTAssertEqual(result, TextStorage.MigrationResult(converted: 0, kept: 1, failed: 0))
+        XCTAssertEqual(try records(id, in: container), before, "Unchanged")
+        XCTAssertTrue(try rows(id, in: container).allSatisfy { !$0.text.isEmpty }, "Its rows keep their text")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: BookTextStore.folder(bookID: id).path))
+        XCTAssertEqual(defaults.stringArray(forKey: TextStorage.keptBooksKey), [id.uuidString], "Not tried again")
+    }
+
+    // MARK: Clean-up
+
+    func testFoldersOfGoneBooksAreRemovedOnlyWhenOld() throws {
+        let container = try Fixtures.makeContainer()
+        let kept = try Fixtures.writeBook(title: "Kept", paragraphs: 10, into: ModelContext(container))
+        let goneOld = UUID()
+        let goneNew = UUID()
+        for id in [goneOld, goneNew] {
+            try BookTextStore.write(text: "One.\n\nTwo.", paragraphStarts: [0, 6], bookID: id)
+        }
+        let old = Date(timeIntervalSinceNow: -3 * 24 * 60 * 60)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: BookTextStore.folder(bookID: goneOld).path)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: BookTextStore.folder(bookID: kept).path)
+
+        TextStorage.removeOrphans(container: container)
+        let exists = { (id: UUID) in FileManager.default.fileExists(atPath: BookTextStore.folder(bookID: id).path) }
+        XCTAssertFalse(exists(goneOld))
+        XCTAssertTrue(exists(goneNew), "May be an import in progress")
+        XCTAssertTrue(exists(kept))
+    }
+
+    @MainActor
+    func testDeletingABookRemovesItsText() async throws {
+        let container = try Fixtures.makeContainer()
+        let id = try Fixtures.writeBook(title: "Gone", paragraphs: 20, into: ModelContext(container))
+        XCTAssertTrue(BookTextStore.shared.hasText(bookID: id))
+        let app = AppModel(container: container)
+        await app.deleteBook(id: id)?.value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: BookTextStore.folder(bookID: id).path))
+        XCTAssertFalse(BookTextStore.shared.hasText(bookID: id))
+    }
+}

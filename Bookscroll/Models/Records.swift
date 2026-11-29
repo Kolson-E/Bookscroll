@@ -74,7 +74,7 @@ struct SegmentRecord: Equatable, Hashable, Sendable {
             charStart: segment.charStart,
             charEnd: segment.charEnd,
             chapter: segment.chapter,
-            text: segment.text
+            text: segment.resolvedText
         )
     }
 

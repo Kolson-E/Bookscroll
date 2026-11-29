@@ -26,6 +26,10 @@ enum UITestSupport {
         try? FileManager.default.removeItem(at: images)
         BookImageStore.directory = images
         BookImageCache.shared.root = images
+        // Book text too.
+        let text = FileManager.default.temporaryDirectory.appendingPathComponent("UITestBookText", isDirectory: true)
+        try? FileManager.default.removeItem(at: text)
+        BookTextStore.directory = text
         let container: ModelContainer
         do {
             container = try LibraryContainer.make(inMemory: true)

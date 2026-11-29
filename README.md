@@ -475,6 +475,30 @@ test that reads the store's schema and query plans), so:
 No code path loads all segments of a book for display. iOS 17 has no `#Index` macro; the
 unique keys give the same effect.
 
+### Text stored once
+
+Each book's text is stored once, compressed with LZFSE, beside the library
+(`Store/BookTextStore.swift`: `Application Support/BookText/<book id>/text.lzfse` and
+`chunks.json`). A post row keeps only its place in the book (its offsets) and an empty `text`;
+the words come from the stored text. Before, every row held its own copy, and the two post
+styles (Paragraphs and Passages) held the whole book twice.
+
+- **Posts do not depend on the screen.** A post is cut by words and sentences, so a new text
+  size never cuts posts again; only the lines inside a post change.
+- **Parts of about 16,000 characters** (about 3,000 words), cut where a paragraph starts. A
+  part is decompressed when a post needs it (a fraction of a millisecond) and kept in memory;
+  the parts before and after it are decompressed in the background, so the next part of each
+  book in the feed, and the parts on both sides of the reader, are ready before you reach them.
+- **Checked byte for byte.** At import, and when an older book is converted
+  (`Store/TextStorage.swift`), the text is written, read back from the files, and every post's
+  text is rebuilt and compared byte for byte with the text it had. Only when all match are the
+  rows' copies cleared, in one save. A book where any post differs keeps its rows' text, as
+  before, and is not tried again. Converting runs in the background after launch, one book at a
+  time; if the app stops, the next launch goes on. Then the freed pages go back to the phone
+  (see Compaction after a deletion).
+- A deleted book's text goes with its rows. Text folders of books no longer in the library are
+  removed after a day.
+
 ### Data safety
 
 - An import writes the book and all its segments in one save. If the app stops during an
@@ -618,13 +642,13 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 298 tests):
+`BookscrollTests` (XCTest, 307 tests):
 
 | Area | File |
 |---|---|
 | Paragraph segmentation, passage chunker, tiling, style switch, marks | `SegmentationTests.swift` |
 | HTML to text | `HTMLTextTests.swift` |
-| Pictures: images after their block's text, placement after the paragraph before (dropped paragraphs, pictures before any text), Passages end at a picture, only the last part of a split post shows it, scaling and format, the cache's range lookup and decoding, an EPUB with a cover, a tiny picture, a missing file, a repeated ornament and a picture page, stored files under exactly one post in both styles, deletion | `BookImageTests.swift` |
+| Pictures: images after their block's text, placement after the paragraph before (dropped paragraphs, pictures before any text), Passages end at a picture, only the last part of a split post shows it, original bytes kept up to 4096 px (rotated photos too, turned when shown), TIFF and BMP as lossless PNG, scaling only over the limits, the cache's range lookup and decoding, an EPUB with a cover, a tiny picture, a missing file, a repeated ornament and a picture page, stored files under exactly one post in both styles, deletion | `BookImageTests.swift` |
 | EPUB paths, OPF/NCX/nav parsing, end-to-end import into SwiftData, DRM and error cases | `EPUBTests.swift` |
 | PDF paragraph detection on a generated PDF (headers, footers, hyphenation, page break, outline), scanned PDF, two-column order, headings by type size, drop caps, ligatures | `PDFTests.swift` |
 | Feed: no repeats, never stalls, position advances only when shown, one-book mode, threads | `FeedEngineTests.swift` |
@@ -643,6 +667,7 @@ property is named `passagesOnly` because that is what it means.
 | Schema V1–V3, unversioned V1 store, V1 and V2 migrations with backfill, privacy manifest, save throttle | `FoundationTests.swift` |
 | FTS5 search index, contentless and with text: query escaping, add/search/remove, backup exclusion, backfill, result lines made from the book's text | `SearchIndexTests.swift` |
 | Compaction: a deleted book's space given back at the next launch and then at once, kept books byte for byte the same | `LibraryCompactorTests.swift` |
+| Text stored once: an import keeps the text once (compressed) and every post reads byte for byte the same, parts cut at paragraph starts with ranges across them, a post that cannot be rebuilt keeps its text, older books converted byte for byte, an older book that does not match kept as it was, folders of gone books removed only when old, deletion removes the text | `TextStorageTests.swift` |
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |

@@ -104,14 +104,16 @@ final class Segment {
     @Attribute(.unique) var offsetKey: Int64
     var book: Book?
 
-    init(bookID: UUID, ordinal: Int, draft: SegmentDraft) {
+    /// `storesText` false: the book's text is stored once (`BookTextStore`) and the row keeps
+    /// only the segment's place; `text` stays empty (`resolvedText` reads it).
+    init(bookID: UUID, ordinal: Int, draft: SegmentDraft, storesText: Bool = true) {
         self.bookID = bookID
         self.styleRaw = draft.style.storageValue
         self.index = draft.index
         self.charStart = draft.charStart
         self.charEnd = draft.charEnd
         self.chapter = draft.chapter
-        self.text = draft.text
+        self.text = storesText ? draft.text : ""
         self.indexKey = SegmentKey.make(ordinal: ordinal, style: draft.style, value: draft.index)
         self.offsetKey = SegmentKey.make(ordinal: ordinal, style: draft.style, value: draft.charStart)
     }

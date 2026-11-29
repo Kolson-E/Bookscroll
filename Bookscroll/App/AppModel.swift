@@ -307,7 +307,25 @@ final class AppModel {
         // Index books from before the index existed, or after its file was lost.
         syncSearchIndex()
         derivedBackfill = runDerivedBackfill()
+        textStorageRun = runTextStorageMigration()
         refreshCoverChoices()
+    }
+
+    // MARK: Text stored once
+
+    @ObservationIgnored private(set) var textStorageRun: Task<Void, Never>?
+
+    /// Moves the text of books imported before it was stored once (`TextStorage`), in the
+    /// background, one book at a time; then gives the freed space back to the phone.
+    private func runTextStorageMigration() -> Task<Void, Never>? {
+        guard platformEnabled else { return nil }
+        let container = self.container
+        let storeURL = storageLocations.database
+        return Task.detached(priority: .utility) {
+            let result = TextStorage.migrate(container: container)
+            TextStorage.removeOrphans(container: container)
+            if result.converted > 0, let storeURL { LibraryCompactor.releaseFreePages(storeURL: storeURL) }
+        }
     }
 
     // MARK: Derived data
@@ -718,6 +736,8 @@ final class AppModel {
             CoverCache.shared.invalidate(id)
             BookImageStore.remove(bookID: id, in: BookImageCache.shared.root)
             BookImageCache.shared.invalidate(id)
+            // Only once the rows are gone: a book whose deletion failed still needs its text.
+            if case .success = result { BookTextStore.remove(bookID: id) }
             libraryDidChange()
         }
     }
@@ -825,7 +845,7 @@ final class AppModel {
     var storageLocations: StorageReport.Locations {
         let configuration = container.configurations.first
         let database = configuration.flatMap { $0.isStoredInMemoryOnly ? nil : $0.url }
-        return StorageReport.Locations(database: database, searchIndex: searchIndex?.fileURL, covers: CoverCache.shared.folder, bookImages: BookImageCache.shared.root)
+        return StorageReport.Locations(database: database, searchIndex: searchIndex?.fileURL, covers: CoverCache.shared.folder, bookImages: BookImageCache.shared.root, bookText: BookTextStore.directory)
     }
 
     /// Measures the space the app uses, off the main thread.

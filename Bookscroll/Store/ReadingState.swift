@@ -97,13 +97,14 @@ enum ReadingStateIO {
     /// The book's normalized text: its paragraphs joined by a blank line. Offsets everywhere in
     /// the app refer to this text.
     static func fullText(of book: Book, in context: ModelContext) throws -> NSString {
+        if let stored = BookTextStore.shared.fullText(bookID: book.id) { return stored as NSString }
         let lower = SegmentKey.lowerBound(ordinal: book.ordinal, style: .paragraph)
         let upper = SegmentKey.upperBound(ordinal: book.ordinal, style: .paragraph)
         let descriptor = FetchDescriptor<Segment>(
             predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper },
             sortBy: [SortDescriptor(\.indexKey)]
         )
-        let text = try context.fetch(descriptor).map(\.text).joined(separator: Segmenter.separator)
+        let text = try context.fetch(descriptor).map(\.resolvedText).joined(separator: Segmenter.separator)
         return text as NSString
     }
 

@@ -116,7 +116,7 @@ enum DerivedDataBackfill {
                 descriptor.fetchLimit = batchSize
                 let batch = try context.fetch(descriptor)
                 for segment in batch {
-                    builder.add(index: segment.index, charStart: segment.charStart, chapter: segment.chapter, text: segment.text)
+                    builder.add(index: segment.index, charStart: segment.charStart, chapter: segment.chapter, text: segment.resolvedText)
                 }
                 guard batch.count == batchSize, let last = batch.last else { break }
                 next = last.index + 1

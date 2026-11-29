@@ -128,6 +128,7 @@ enum BookWriter {
         into context: ModelContext,
         source: (name: String, size: Int)? = nil,
         replacing: UUID? = nil,
+        storesTextOnce: Bool = true,
         progress: (Double) -> Void = { _ in }
     ) throws -> UUID {
         try rejectDuplicate(parsed: parsed, segmented: segmented, in: context, except: replacing)
@@ -153,13 +154,17 @@ enum BookWriter {
         }
         DerivedData.apply(derived, to: book)
 
+        // The text once, compressed, beside the library; the rows keep only their places.
+        // Checked byte for byte first: if any post's text would differ, the rows keep their text.
+        let drafts = segmented.paragraphs + segmented.passages
+        let storesOnce = storesTextOnce && TextStorage.storeOnce(text: segmented.normalizedText, paragraphs: segmented.paragraphs, posts: drafts, bookID: bookID)
+
         do {
             context.insert(book)
-            let drafts = segmented.paragraphs + segmented.passages
             var segments: [Segment] = []
             segments.reserveCapacity(drafts.count)
             for (n, draft) in drafts.enumerated() {
-                let segment = Segment(bookID: bookID, ordinal: ordinal, draft: draft)
+                let segment = Segment(bookID: bookID, ordinal: ordinal, draft: draft, storesText: !storesOnce)
                 context.insert(segment)
                 segments.append(segment)
                 if (n + 1) % progressInterval == 0 {
@@ -174,6 +179,7 @@ enum BookWriter {
             progress(1)
         } catch {
             context.rollback()
+            if storesOnce { BookTextStore.remove(bookID: bookID) }
             throw BookImportError.unreadable("The book could not be saved (\(error.localizedDescription)).")
         }
         return bookID
