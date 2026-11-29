@@ -241,7 +241,7 @@ and a word count. **Add** queues it like a file import.
 | Library | Import, see cover, title, author, format, progress and Mix status, swipe to delete. **Sort and filter** (toolbar left): sort by recently read, recently added, title, author or progress; show all books, reading, not started, finished or hidden from Mix; EPUB, PDF or text formats only. **Reading Stats** (toolbar left): reading time today and this week, words today, streak, a chart of the last 14 days, speed, total time, books finished this year, and the time left in each book you are reading. **Paste Text** (toolbar right) adds text as a book. Touch and hold a book for **Jump to…**, **Mark as Finished**, **Edit Details…** (with **Replace File…**: a new version of the book takes over its place, marks, details and shelves; where the text changed they go to the nearest matching words), **Hide from Mix**, **Snooze**, and **How often** (less, normal, more). **Search** finds books by title or author and paragraphs by their words (all words must match; the last word can be the start of a word). A paragraph opens the reader there. |
 | Shelves | Your own groups of books (a book can be on more than one shelf). **New Shelf**, rename, reorder, delete (the books stay in the library). In a shelf: **Add or Remove Books…**, reorder, swipe to remove, and **Read as Feed**: a Mix of only the shelf's books. In the Library, touch and hold a book for **Add to Shelf**. |
 | Saved | **Bookmarks** (your saved places, as a feed) and **Highlights**, newest first. Under Bookmarks, colour chips (All, No highlight, Yellow, Red, Blue, each with its count) show only the bookmarks of one colour. A highlight shows the exact text; tap it to read around it. Touch and hold for Copy with citation, Share as image, Remove highlight. |
-| Settings | Theme, accent colour, density, post and reader fonts, maximum words per post, focus mode, double-tap to bookmark. **Synced folder** (see Getting books in). **Back Up and Restore**: export a JSON file with every book's place, finish date, Mix settings, title, author, avatar photo and marks, and the shelves (not the books or settings); restore it after importing the books again (books are found by title, author and length; marks are not added twice). **Storage**: total space, split into library, search index, and covers and photos; every book with its estimated size, largest first (its share of the library and index follows its length); swipe to delete. |
+| Settings | Theme, accent colour, density, post font and text size (used by the reader too), maximum words per post, focus mode, double-tap to bookmark. **Synced folder** (see Getting books in). **Back Up and Restore**: export a JSON file with every book's place, finish date, Mix settings, title, author, avatar photo and marks, and the shelves (not the books or settings); restore it after importing the books again (books are found by title, author and length; marks are not added twice). **Storage**: total space, split into library, search index, and covers and photos; every book with its estimated size, largest first (its share of the library and index follows its length); swipe to delete. |
 
 On a post:
 
@@ -499,16 +499,32 @@ unique keys give the same effect.
 
 ### Search index
 
-SwiftData has no full-text search, so Bookscroll keeps a second SQLite file,
-`Application Support/Search.sqlite` (`Search/SearchIndex.swift`). It holds every paragraph in an
-FTS5 table (unicode61 tokenizer, accents ignored; FTS4 if FTS5 is missing). Queries keep only
-words, so typed text can never act as a query operator; the last word matches as a prefix.
-Results come ranked with a snippet around the match.
+SwiftData has no full-text search, so Bookscroll keeps a second SQLite file
+(`Search/SearchIndex.swift`). With SQLite 3.43 or later (iOS 18 and later) it is
+`Application Support/SearchWords.sqlite`, a **contentless** FTS5 index: it holds only the word
+list (which words occur in which paragraphs), not a copy of the text. Each entry's row id is
+the paragraph's segment key (book ordinal and paragraph index), so a match leads straight to
+the paragraph; the line under a result is made from the paragraph's own text
+(`Search/SearchSnippet.swift`: up to 16 words around the best cluster of matches, matched the
+way the index matches, ignoring case and accents). The older file that held a copy of every
+paragraph is deleted and the index rebuilt. On older SQLite the index keeps the text, as
+before (`Search.sqlite`, FTS5 or FTS4). Queries keep only words, so typed text can never act as
+a query operator; the last word matches as a prefix. Results are ranked best first.
 
 The index is a cache of the library. After each import or delete, and at launch, the app
 compares it with the library in the background: it adds books it does not hold (reading
-segments 2,000 at a time) and drops books that are gone. If the file is lost, it is rebuilt.
-The file is excluded from device backups because it only repeats text the library holds.
+segments 2,000 at a time) and drops books that are gone, then merges the index and returns
+the freed pages to the phone. If the file is lost, it is rebuilt.
+The file is excluded from device backups because it is rebuilt from the library.
+
+### Compaction after a deletion
+
+SQLite keeps a deleted book's pages inside the library file for reuse, so the file never
+shrinks by itself (`Store/LibraryCompactor.swift`). After the first deletion, the next launch
+rewrites the file once (VACUUM) before the library opens and switches it to incremental vacuum;
+from then on every deletion returns its pages to the phone at once, in the background.
+Compaction only moves and returns pages; no row changes, and a unit test checks that a kept
+book is byte for byte the same afterwards.
 The search screen comes in a later phase; this part is the engine.
 
 ### Text pipeline
@@ -580,7 +596,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 292 tests):
+`BookscrollTests` (XCTest, 298 tests):
 
 | Area | File |
 |---|---|
@@ -603,7 +619,8 @@ property is named `passagesOnly` because that is what it means.
 | Read or skimmed: time on screen while the feed is still or slow, the 800 words a minute rule, flicks not counted, skimmed text adds no words or time, the speed measured again from new reading | `ReadingExposureTests.swift`, `ReadingStatsTests.swift`, `AppFlowTests.swift` |
 | 50 books: key queries use an index, page and delete timings | `ScaleTests.swift` |
 | Schema V1–V3, unversioned V1 store, V1 and V2 migrations with backfill, privacy manifest, save throttle | `FoundationTests.swift` |
-| FTS5 search index: query escaping, add/search/remove, backup exclusion, backfill | `SearchIndexTests.swift` |
+| FTS5 search index, contentless and with text: query escaping, add/search/remove, backup exclusion, backfill, result lines made from the book's text | `SearchIndexTests.swift` |
+| Compaction: a deleted book's space given back at the next launch and then at once, kept books byte for byte the same | `LibraryCompactorTests.swift` |
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |

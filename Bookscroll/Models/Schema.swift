@@ -472,6 +472,9 @@ enum BookscrollMigrationPlan: SchemaMigrationPlan {
 enum LibraryContainer {
     static var schema: Schema { Schema(versionedSchema: BookscrollSchemaV4.self) }
 
+    /// The on-disk library file.
+    static var defaultStoreURL: URL { ModelConfiguration(schema: schema).url }
+
     /// Opens a library with the migration plan. `url` nil means the default on-disk store.
     static func make(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
         let configuration: ModelConfiguration

@@ -4,14 +4,20 @@ import SwiftData
 
 /// Full-text index of every book's paragraphs, in its own SQLite file beside the library.
 /// SwiftData has no full-text search; this index answers "where does this word appear"
-/// without loading segments. It holds a copy of the paragraph text and can always be
-/// rebuilt from the library (`indexMissingBooks`).
+/// without loading segments. It can always be rebuilt from the library (`indexMissingBooks`).
+///
+/// With SQLite 3.43 or later (iOS 18) the index is contentless: it holds only the word list
+/// (which words occur in which paragraphs), not a copy of the text. Each entry's row id is
+/// the paragraph's segment key (book ordinal and paragraph index), and the line shown under a
+/// result is made from the book's own text (`SearchSnippet`). Older SQLite keeps the text in
+/// the index, as before, and makes the line itself.
 final class SearchIndex: @unchecked Sendable {
     struct Hit: Equatable, Sendable {
         let bookID: UUID
         /// Paragraph index (Paragraphs style).
         let index: Int
-        /// Text around the match. Matched words are wrapped in `markStart` / `markEnd`.
+        /// Text around the match, with matched words wrapped in `markStart` / `markEnd`.
+        /// Empty in a contentless index: the caller makes it from the paragraph's text.
         let snippet: String
     }
 
@@ -22,18 +28,36 @@ final class SearchIndex: @unchecked Sendable {
     private let lock = NSLock()
     /// FTS5 when the system SQLite has it, otherwise FTS4.
     private(set) var usesFTS5 = true
+    /// True when the index holds only the word list, not the text (SQLite 3.43+).
+    private(set) var isContentless = false
     /// The index file; nil for an index in memory.
     private(set) var fileURL: URL?
 
+    /// SQLite 3.43 added deleting from a contentless index (`contentless_delete`).
+    static var supportsContentless: Bool { sqlite3_libversion_number() >= 3_043_000 }
+
+    /// The index file. A contentless index has its own file name, so an older index file is
+    /// never opened with the new layout; the older file is deleted (`removeOlderFiles`).
     static var defaultURL: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Search.sqlite")
+        URL.applicationSupportDirectory.appendingPathComponent(supportsContentless ? "SearchWords.sqlite" : legacyFileName)
+    }
+
+    private static let legacyFileName = "Search.sqlite"
+
+    /// Deletes the index file of the layout that held the text, once the contentless index is
+    /// in use. It is rebuilt from the library, so nothing is lost.
+    static func removeOlderFiles(in folder: URL = .applicationSupportDirectory) {
+        guard supportsContentless else { return }
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(legacyFileName + suffix))
+        }
     }
 
     /// Opens or creates the index file at `url`. The file is excluded from device backups:
-    /// it only repeats text that the library already holds.
-    convenience init(url: URL) throws {
+    /// it is rebuilt from the library.
+    convenience init(url: URL, contentless: Bool = SearchIndex.supportsContentless) throws {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try self.init(path: url.path)
+        try self.init(path: url.path, contentless: contentless)
         self.fileURL = url
         var fileURL = url
         var values = URLResourceValues()
@@ -42,11 +66,11 @@ final class SearchIndex: @unchecked Sendable {
     }
 
     /// An index that lives only in memory (tests, UI tests).
-    static func inMemory() throws -> SearchIndex {
-        try SearchIndex(path: ":memory:")
+    static func inMemory(contentless: Bool = SearchIndex.supportsContentless) throws -> SearchIndex {
+        try SearchIndex(path: ":memory:", contentless: contentless)
     }
 
-    private init(path: String) throws {
+    private init(path: String, contentless: Bool) throws {
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(path, &db, flags, nil) == SQLITE_OK else {
             let message = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown error"
@@ -54,7 +78,18 @@ final class SearchIndex: @unchecked Sendable {
             db = nil
             throw SearchIndexError.sqlite(message)
         }
+        sqlite3_busy_timeout(db, 5000)
+        // Pages freed by a deleted book can be given back to the phone (`compact`). This takes
+        // effect only in a new file, before its first table.
+        try execute("PRAGMA auto_vacuum=INCREMENTAL")
         try execute("PRAGMA journal_mode=WAL")
+        if contentless && Self.supportsContentless {
+            isContentless = true
+            try execute("CREATE TABLE IF NOT EXISTS books (book TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0)")
+            try execute("CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(body, content='', contentless_delete=1, tokenize = 'unicode61 remove_diacritics 2')")
+            try execute("CREATE INDEX IF NOT EXISTS books_ordinal ON books (ordinal)")
+            return
+        }
         try execute("CREATE TABLE IF NOT EXISTS indexed_books (book TEXT PRIMARY KEY)")
         do {
             try execute("CREATE VIRTUAL TABLE IF NOT EXISTS paragraphs USING fts5(book UNINDEXED, idx UNINDEXED, body, tokenize = 'unicode61 remove_diacritics 2')")
@@ -68,39 +103,78 @@ final class SearchIndex: @unchecked Sendable {
         sqlite3_close(db)
     }
 
+    /// Row ids of one book's paragraphs in a contentless index.
+    private static func rowRange(ordinal: Int) -> (lower: Int64, upper: Int64) {
+        (SegmentKey.lowerBound(ordinal: ordinal, style: .paragraph), SegmentKey.upperBound(ordinal: ordinal, style: .paragraph) - 1)
+    }
+
     // MARK: Writing
 
     /// Replaces the index entries of one book.
-    func add(bookID: UUID, paragraphs: [SegmentRecord]) throws {
-        try addBatch(bookID: bookID, paragraphs: paragraphs, first: true, last: true)
+    func add(bookID: UUID, ordinal: Int, paragraphs: [SegmentRecord]) throws {
+        try addBatch(bookID: bookID, ordinal: ordinal, paragraphs: paragraphs, first: true, last: true)
     }
 
     /// Adds paragraphs in parts. `first` clears the book's old entries; `last` marks it indexed.
-    func addBatch(bookID: UUID, paragraphs: [SegmentRecord], first: Bool, last: Bool) throws {
+    func addBatch(bookID: UUID, ordinal: Int, paragraphs: [SegmentRecord], first: Bool, last: Bool) throws {
         lock.lock()
         defer { lock.unlock() }
         try execute("BEGIN IMMEDIATE")
         do {
             let book = bookID.uuidString
-            if first {
-                try run("DELETE FROM paragraphs WHERE book = ?", [.text(book)])
-                try run("DELETE FROM indexed_books WHERE book = ?", [.text(book)])
-            }
-            let statement = try prepare("INSERT INTO paragraphs (book, idx, body) VALUES (?, ?, ?)")
-            defer { sqlite3_finalize(statement) }
-            for paragraph in paragraphs where paragraph.style == .paragraph {
-                sqlite3_reset(statement)
-                bind(statement, [.text(book), .int(paragraph.index), .text(paragraph.text)])
-                guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
-            }
-            if last {
-                try run("INSERT OR REPLACE INTO indexed_books (book) VALUES (?)", [.text(book)])
+            if isContentless {
+                if first {
+                    try deleteEntries(book: book)
+                    try run("INSERT OR REPLACE INTO books (book, ordinal, complete) VALUES (?, ?, 0)", [.text(book), .int(ordinal)])
+                }
+                let statement = try prepare("INSERT OR REPLACE INTO words (rowid, body) VALUES (?, ?)")
+                defer { sqlite3_finalize(statement) }
+                for paragraph in paragraphs where paragraph.style == .paragraph {
+                    sqlite3_reset(statement)
+                    let key = SegmentKey.make(ordinal: ordinal, style: .paragraph, value: paragraph.index)
+                    bind(statement, [.int64(key), .text(paragraph.text)])
+                    guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
+                }
+                if last {
+                    try run("UPDATE books SET complete = 1 WHERE book = ?", [.text(book)])
+                }
+            } else {
+                if first {
+                    try run("DELETE FROM paragraphs WHERE book = ?", [.text(book)])
+                    try run("DELETE FROM indexed_books WHERE book = ?", [.text(book)])
+                }
+                let statement = try prepare("INSERT INTO paragraphs (book, idx, body) VALUES (?, ?, ?)")
+                defer { sqlite3_finalize(statement) }
+                for paragraph in paragraphs where paragraph.style == .paragraph {
+                    sqlite3_reset(statement)
+                    bind(statement, [.text(book), .int(paragraph.index), .text(paragraph.text)])
+                    guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
+                }
+                if last {
+                    try run("INSERT OR REPLACE INTO indexed_books (book) VALUES (?)", [.text(book)])
+                }
             }
             try execute("COMMIT")
         } catch {
             try? execute("ROLLBACK")
             throw error
         }
+    }
+
+    /// Contentless index: removes a book's words and its row. Call inside a transaction.
+    private func deleteEntries(book: String) throws {
+        guard let ordinal = ordinal(book: book) else { return }
+        let range = Self.rowRange(ordinal: ordinal)
+        try run("DELETE FROM words WHERE rowid BETWEEN ? AND ?", [.int64(range.lower), .int64(range.upper)])
+        try run("DELETE FROM books WHERE book = ?", [.text(book)])
+    }
+
+    private func ordinal(book: String) -> Int? {
+        guard let statement = try? prepare("SELECT ordinal FROM books WHERE book = ?") else { return nil }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, [.text(book)])
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return Int(sqlite3_column_int64(statement, 0))
     }
 
     func remove(bookID: UUID) throws {
@@ -108,8 +182,12 @@ final class SearchIndex: @unchecked Sendable {
         defer { lock.unlock() }
         try execute("BEGIN IMMEDIATE")
         do {
-            try run("DELETE FROM paragraphs WHERE book = ?", [.text(bookID.uuidString)])
-            try run("DELETE FROM indexed_books WHERE book = ?", [.text(bookID.uuidString)])
+            if isContentless {
+                try deleteEntries(book: bookID.uuidString)
+            } else {
+                try run("DELETE FROM paragraphs WHERE book = ?", [.text(bookID.uuidString)])
+                try run("DELETE FROM indexed_books WHERE book = ?", [.text(bookID.uuidString)])
+            }
             try execute("COMMIT")
         } catch {
             try? execute("ROLLBACK")
@@ -117,10 +195,22 @@ final class SearchIndex: @unchecked Sendable {
         }
     }
 
+    /// Gives the space of removed books back to the phone: merges the index's parts (dropping
+    /// deleted entries) and returns free pages to the file system.
+    func compact() {
+        lock.lock()
+        defer { lock.unlock() }
+        let table = isContentless ? "words" : "paragraphs"
+        if usesFTS5 { try? execute("INSERT INTO \(table)(\(table)) VALUES('optimize')") }
+        try? execute("PRAGMA incremental_vacuum")
+        try? execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    }
+
     func indexedBookIDs() -> Set<UUID> {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = try? prepare("SELECT book FROM indexed_books") else { return [] }
+        let sql = isContentless ? "SELECT book FROM books WHERE complete = 1" : "SELECT book FROM indexed_books"
+        guard let statement = try? prepare(sql) else { return [] }
         defer { sqlite3_finalize(statement) }
         var result = Set<UUID>()
         while sqlite3_step(statement) == SQLITE_ROW {
@@ -135,9 +225,19 @@ final class SearchIndex: @unchecked Sendable {
     func entryCount(bookID: UUID) -> Int {
         lock.lock()
         defer { lock.unlock() }
-        guard let statement = try? prepare("SELECT count(*) FROM paragraphs WHERE book = ?") else { return 0 }
+        let statement: OpaquePointer?
+        if isContentless {
+            guard let ordinal = ordinal(book: bookID.uuidString),
+                  let prepared = try? prepare("SELECT count(*) FROM words WHERE rowid BETWEEN ? AND ?") else { return 0 }
+            let range = Self.rowRange(ordinal: ordinal)
+            bind(prepared, [.int64(range.lower), .int64(range.upper)])
+            statement = prepared
+        } else {
+            guard let prepared = try? prepare("SELECT count(*) FROM paragraphs WHERE book = ?") else { return 0 }
+            bind(prepared, [.text(bookID.uuidString)])
+            statement = prepared
+        }
         defer { sqlite3_finalize(statement) }
-        bind(statement, [.text(bookID.uuidString)])
         guard sqlite3_step(statement) == SQLITE_ROW else { return 0 }
         return Int(sqlite3_column_int64(statement, 0))
     }
@@ -160,6 +260,7 @@ final class SearchIndex: @unchecked Sendable {
         guard let expression = Self.matchExpression(for: query), limit > 0 else { return [] }
         lock.lock()
         defer { lock.unlock() }
+        if isContentless { return contentlessSearch(expression, bookID: bookID, limit: limit) }
         let start = String(Self.markStart)
         let end = String(Self.markEnd)
         let snippet = usesFTS5
@@ -187,6 +288,30 @@ final class SearchIndex: @unchecked Sendable {
         return hits
     }
 
+    /// Best matches first. The row id gives the book (through its ordinal) and the paragraph.
+    private func contentlessSearch(_ expression: String, bookID: UUID?, limit: Int) -> [Hit] {
+        var sql = "SELECT words.rowid, books.book FROM words JOIN books ON books.ordinal = (words.rowid >> 33) WHERE words MATCH ?"
+        var values: [Value] = [.text(expression)]
+        if let bookID {
+            guard let ordinal = ordinal(book: bookID.uuidString) else { return [] }
+            let range = Self.rowRange(ordinal: ordinal)
+            sql += " AND words.rowid BETWEEN ? AND ?"
+            values += [.int64(range.lower), .int64(range.upper)]
+        }
+        sql += " ORDER BY rank LIMIT \(limit)"
+        guard let statement = try? prepare(sql) else { return [] }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, values)
+        var hits: [Hit] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let bookText = sqlite3_column_text(statement, 1),
+                  let id = UUID(uuidString: String(cString: bookText)) else { continue }
+            let key = sqlite3_column_int64(statement, 0)
+            hits.append(Hit(bookID: id, index: Int(key & (SegmentKey.valueLimit - 1)), snippet: ""))
+        }
+        return hits
+    }
+
     // MARK: Rebuilding
 
     /// Indexes every book in the library that the index does not hold yet (libraries from
@@ -197,9 +322,11 @@ final class SearchIndex: @unchecked Sendable {
         let books = try context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.deletionPending == false }))
         let indexed = indexedBookIDs()
         let current = Set(books.map(\.id))
-        for stale in indexed.subtracting(current) {
-            try remove(bookID: stale)
+        let stale = indexed.subtracting(current)
+        for id in stale {
+            try remove(bookID: id)
         }
+        if !stale.isEmpty { compact() }
         for book in books where !indexed.contains(book.id) {
             let summary = FeedBook(book)
             var next = 0
@@ -214,7 +341,7 @@ final class SearchIndex: @unchecked Sendable {
                 descriptor.fetchLimit = batchSize
                 let batch = try context.fetch(descriptor).map(SegmentRecord.init)
                 let isLast = batch.count < batchSize
-                try addBatch(bookID: summary.id, paragraphs: batch, first: first, last: isLast)
+                try addBatch(bookID: summary.id, ordinal: summary.ordinal, paragraphs: batch, first: first, last: isLast)
                 first = false
                 next = (batch.last?.index ?? next) + 1
                 if isLast { break }
@@ -227,6 +354,7 @@ final class SearchIndex: @unchecked Sendable {
     private enum Value {
         case text(String)
         case int(Int)
+        case int64(Int64)
     }
 
     private func execute(_ sql: String) throws {
@@ -256,6 +384,8 @@ final class SearchIndex: @unchecked Sendable {
                 sqlite3_bind_text(statement, position, text, -1, Self.transient)
             case let .int(number):
                 sqlite3_bind_int64(statement, position, Int64(number))
+            case let .int64(number):
+                sqlite3_bind_int64(statement, position, number)
             }
         }
     }

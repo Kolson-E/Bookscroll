@@ -1,3 +1,4 @@
+import SQLite3
 import SwiftData
 import XCTest
 @testable import Bookscroll
@@ -31,16 +32,36 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertTrue(index.usesFTS5, "iOS 17 ships SQLite with FTS5; ranked results depend on it")
     }
 
+    /// Both layouts: the contentless index (SQLite 3.43+) and the one that holds the text.
+    private func layouts() throws -> [SearchIndex] {
+        var result = [try SearchIndex.inMemory(contentless: false)]
+        if SearchIndex.supportsContentless { result.append(try SearchIndex.inMemory(contentless: true)) }
+        return result
+    }
+
+    func testTheContentlessIndexIsUsedWhereSQLiteHasIt() throws {
+        print("DEBUG: SQLite \(String(cString: sqlite3_libversion())), contentless \(SearchIndex.supportsContentless)")
+        XCTAssertEqual(try SearchIndex.inMemory().isContentless, SearchIndex.supportsContentless)
+        if #available(iOS 18, *) {
+            XCTAssertTrue(SearchIndex.supportsContentless, "iOS 18 ships SQLite 3.43 or later")
+        }
+    }
+
     func testAddSearchAndRemove() throws {
-        let index = try SearchIndex.inMemory()
+        for index in try layouts() {
+            try addSearchAndRemove(index)
+        }
+    }
+
+    private func addSearchAndRemove(_ index: SearchIndex) throws {
         let first = UUID()
         let second = UUID()
-        try index.add(bookID: first, paragraphs: [
+        try index.add(bookID: first, ordinal: 1, paragraphs: [
             record(first, 0, "The river ran fast under the old stone bridge."),
             record(first, 1, "Nobody could remember when it was built."),
             record(first, 2, "A passage copy that must not be indexed: bridge.", style: .passage),
         ])
-        try index.add(bookID: second, paragraphs: [
+        try index.add(bookID: second, ordinal: 2, paragraphs: [
             record(second, 0, "They met at the café by the bridge."),
         ])
 
@@ -49,12 +70,17 @@ final class SearchIndexTests: XCTestCase {
 
         let hits = index.search("bridge")
         XCTAssertEqual(Set(hits.map(\.bookID)), [first, second])
-        XCTAssertTrue(hits.allSatisfy { $0.snippet.contains(marked("bridge")) }, "\(hits)")
+        if index.isContentless {
+            XCTAssertTrue(hits.allSatisfy { $0.snippet.isEmpty }, "No text in the index")
+        } else {
+            XCTAssertTrue(hits.allSatisfy { $0.snippet.contains(marked("bridge")) }, "\(hits)")
+        }
 
         XCTAssertEqual(index.search("BRID").count, 2, "Prefix of the last word, any case")
         XCTAssertEqual(index.search("stone brid").map(\.index), [0], "Every word must match")
         XCTAssertEqual(index.search("bridge", bookID: second).map(\.bookID), [second])
-        XCTAssertEqual(index.search("remember").first, SearchIndex.Hit(bookID: first, index: 1, snippet: "Nobody could \(marked("remember")) when it was built."))
+        let snippet = index.isContentless ? "" : "Nobody could \(marked("remember")) when it was built."
+        XCTAssertEqual(index.search("remember").first, SearchIndex.Hit(bookID: first, index: 1, snippet: snippet))
         XCTAssertTrue(index.search("elephant").isEmpty)
         XCTAssertTrue(index.search("bridge", limit: 1).count == 1)
         if index.usesFTS5 {
@@ -62,7 +88,7 @@ final class SearchIndexTests: XCTestCase {
         }
 
         // Re-adding replaces the book's entries.
-        try index.add(bookID: first, paragraphs: [record(first, 0, "Only one paragraph now.")])
+        try index.add(bookID: first, ordinal: 1, paragraphs: [record(first, 0, "Only one paragraph now.")])
         XCTAssertEqual(index.entryCount(bookID: first), 1)
         XCTAssertTrue(index.search("remember").isEmpty)
 
@@ -75,7 +101,7 @@ final class SearchIndexTests: XCTestCase {
     func testOddQueriesNeverFail() throws {
         let index = try SearchIndex.inMemory()
         let book = UUID()
-        try index.add(bookID: book, paragraphs: [record(book, 0, "Near the end, and not before, or after.")])
+        try index.add(bookID: book, ordinal: 1, paragraphs: [record(book, 0, "Near the end, and not before, or after.")])
         for query in ["\"", "NEAR(", "AND", "not", "*", "or after", "end\"", "a:b", "-near", "'; DROP TABLE paragraphs; --"] {
             _ = index.search(query)
         }
@@ -90,7 +116,7 @@ final class SearchIndexTests: XCTestCase {
         let book = UUID()
         do {
             let index = try SearchIndex(url: url)
-            try index.add(bookID: book, paragraphs: [record(book, 0, "Swallows left for warmer places.")])
+            try index.add(bookID: book, ordinal: 1, paragraphs: [record(book, 0, "Swallows left for warmer places.")])
         }
         let reopened = try SearchIndex(url: url)
         XCTAssertEqual(reopened.indexedBookIDs(), [book])
@@ -116,7 +142,8 @@ final class SearchIndexTests: XCTestCase {
 
         // Indexed books are not read again.
         try index.remove(bookID: second)
-        try index.add(bookID: first, paragraphs: [record(first, 0, "Changed.")])
+        let firstOrdinal = try XCTUnwrap(context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.id == first })).first?.ordinal)
+        try index.add(bookID: first, ordinal: firstOrdinal, paragraphs: [record(first, 0, "Changed.")])
         try index.indexMissingBooks(container: container, batchSize: 7)
         XCTAssertEqual(index.entryCount(bookID: first), 1)
         XCTAssertEqual(index.entryCount(bookID: second), 14)
@@ -152,5 +179,42 @@ final class SearchIndexTests: XCTestCase {
     func testAppWithoutAnIndexStillWorks() throws {
         let app = AppModel(container: try Fixtures.makeContainer())
         XCTAssertNil(app.syncSearchIndex())
+    }
+
+    // MARK: Lines from the book's text (contentless index)
+
+    func testSnippetMarksMatchesLikeTheIndex() {
+        XCTAssertEqual(SearchSnippet.make(text: "Nobody could remember when it was built.", query: "remember"),
+                       "Nobody could \(marked("remember")) when it was built.")
+        XCTAssertEqual(SearchSnippet.make(text: "They met at the Café by the bridge.", query: "cafe brid"),
+                       "They met at the \(marked("Café")) by the \(marked("bridge")).", "Accents and case ignored; the last word is a prefix")
+        XCTAssertEqual(SearchSnippet.make(text: "A bridged gap.", query: "bridge gap"), "A bridged \(marked("gap")).", "Only the last word matches as a prefix")
+        XCTAssertEqual(SearchSnippet.make(text: "Don't stop.", query: "don t"), "\(marked("Don"))'\(marked("t")) stop.")
+    }
+
+    func testSnippetShowsSixteenWordsAroundTheMatchesWithEllipses() {
+        let words = (1...40).map { "w\($0)" }
+        var text = words.joined(separator: " ") + "."
+        text = text.replacingOccurrences(of: "w25 ", with: "river ")
+        let line = SearchSnippet.make(text: text, query: "river")
+        XCTAssertTrue(line.hasPrefix("\u{2026}w22 w23 w24 \(marked("river")) w26"), line)
+        XCTAssertTrue(line.hasSuffix("w37\u{2026}"), line)
+        let shown = line.filter { $0 != SearchIndex.markStart && $0 != SearchIndex.markEnd }
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\u{2026}"))
+            .split(separator: " ")
+        XCTAssertEqual(shown.count, SearchSnippet.maximumWords)
+        XCTAssertEqual(SearchSnippet.make(text: "Short text.", query: "nothing"), "Short text.", "No match: the start of the text")
+    }
+
+    @MainActor
+    func testSearchResultsHaveLinesFromTheBooksText() async throws {
+        let container = try Fixtures.makeContainer()
+        _ = try Fixtures.writeBook(title: "Kept", paragraphs: 20, seed: 1, into: ModelContext(container))
+        let index = try SearchIndex.inMemory()
+        let app = AppModel(container: container, searchIndex: index)
+        await app.syncSearchIndex()?.value
+        let results = app.searchText("bridge")
+        XCTAssertFalse(results.isEmpty)
+        XCTAssertTrue(results.allSatisfy { $0.snippet.contains(SearchIndex.markStart) }, "\(results.map(\.snippet))")
     }
 }

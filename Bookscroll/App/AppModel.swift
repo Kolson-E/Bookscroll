@@ -696,11 +696,15 @@ final class AppModel {
     @discardableResult
     private func runDeletion(of id: UUID) -> Task<Void, Never> {
         let container = self.container
+        let storeURL = storageLocations.database
         return Task {
             let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
                 let context = ModelContext(container)
                 context.autosaveEnabled = false
-                return Result { try BookDeleter.delete(bookID: id, in: context) }
+                let result = Result { try BookDeleter.delete(bookID: id, in: context) }
+                // The book's space goes back to the phone (see `LibraryCompactor`).
+                if let storeURL { LibraryCompactor.releaseFreePages(storeURL: storeURL) }
+                return result
             }.value
             if case let .failure(error) = result {
                 errorMessage = "The book could not be deleted: \(error.localizedDescription)"
@@ -1023,7 +1027,8 @@ final class AppModel {
                 charEnd: paragraph.charEnd,
                 chapter: paragraph.chapter,
                 percent: TextUtils.percent(paragraph.charStart, of: book.totalCharacters),
-                snippet: hit.snippet
+                // A contentless index holds no text: the line comes from the paragraph itself.
+                snippet: hit.snippet.isEmpty ? SearchSnippet.make(text: paragraph.text, query: query) : hit.snippet
             )
         }
     }

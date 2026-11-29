@@ -32,6 +32,7 @@ struct BookscrollApp: App {
         stats = ReadingStats()
         #endif
         FileStaging.removeLeftovers()
+        if platform { SearchIndex.removeOlderFiles() }
         self.container = container
         let app = AppModel(container: container, searchIndex: searchIndex, stats: stats, platform: platform)
         AppModel.current = app
@@ -41,6 +42,8 @@ struct BookscrollApp: App {
     private static func makeContainer() -> ModelContainer {
         // SwiftData stores the library in Application Support, which does not exist on first launch.
         try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+        // Space left by deleted books goes back to the phone (see `LibraryCompactor`).
+        LibraryCompactor.compactBeforeOpening(storeURL: LibraryContainer.defaultStoreURL)
         do {
             return try LibraryContainer.make()
         } catch {
