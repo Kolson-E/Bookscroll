@@ -62,7 +62,9 @@ final class MainThreadWatchdog: @unchecked Sendable {
                 if let frames = sampleMainThread() {
                     // XCTest reads the screen on the app's main thread between gestures; a
                     // person using the app never waits for that.
-                    if frames.contains(where: { $0.hasPrefix("XCTAutomationSupport") || $0.hasPrefix("XCTest") }) { byTest = true }
+                    // iOS also makes the keyboard the first time a text field is tapped, in every
+                    // app; no app code runs then. Both are marked and left out by the test.
+                    if frames.contains(where: { $0.hasPrefix("XCTAutomationSupport") || $0.hasPrefix("XCTest") || $0.contains("UIKeyboard") }) { byTest = true }
                     lock.lock()
                     samples.append((sent, wait, frames))
                     if samples.count > 60 { samples.removeFirst(samples.count - 60) }

@@ -625,8 +625,8 @@ The search screen comes in a later phase; this part is the engine.
   prints the stalls of each step and fails on a stall of 2 seconds or more, or on more than 2
   of 600 ms or more in one step. During a long stall the watchdog also reads the main thread's
   stack and the test prints it, so the cause shows in the CI log. XCTest reads the screen on the
-  app's main thread between gestures; stalls whose stack shows XCTest are printed but not
-  counted. The test runs a debug build on
+  app's main thread between gestures; stalls whose stack shows XCTest, or iOS making the
+  keyboard the first time a text field is tapped, are printed but not counted. The test runs a debug build on
   a CI simulator, where the first drawing of a screen takes about 1.2 s and XCTest reads the
   screen between gestures on the same thread, so these limits are loose; they catch a library
   read or an image decode on the main thread.
