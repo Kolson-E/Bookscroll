@@ -1,6 +1,7 @@
-#if DEBUG
 import SwiftUI
 import UIKit
+
+#if DEBUG
 
 /// UI tests: finds the moments the main thread is too busy to draw (the lag a person sees).
 /// A background thread asks the main thread to answer every 50 ms; an answer that comes late
@@ -76,8 +77,6 @@ struct WatchdogReadout: UIViewRepresentable {
     func updateUIView(_ uiView: ReadoutView, context: Context) {}
 }
 #endif
-
-import SwiftUI
 
 extension View {
     /// Debug builds with `-UITestWatchdog`: adds the watchdog's hidden readout. Otherwise

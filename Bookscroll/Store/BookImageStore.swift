@@ -246,7 +246,7 @@ final class BookImageCache {
 
     /// Decodes, in the background, the pictures of posts about to come on screen.
     func prefetch(posts: [(bookID: UUID, start: Int, end: Int)]) {
-        let unknown = posts.map(\.bookID).filter { entriesByBook[$0] == nil }
+        let unknown = posts.map { $0.bookID }.filter { entriesByBook[$0] == nil }
         if !unknown.isEmpty { prefetchEntries(unknown) }
         for post in posts where entriesByBook[post.bookID] != nil {
             for entry in images(bookID: post.bookID, start: post.start, end: post.end)

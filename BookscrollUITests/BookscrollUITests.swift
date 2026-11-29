@@ -1115,7 +1115,7 @@ final class BookscrollUITests: XCTestCase {
             let start = Date().timeIntervalSince1970
             body()
             let end = Date().timeIntervalSince1970
-            let stalls = watchdogStalls(app).filter { $0.start >= start && $0.start <= end }.map(\.length)
+            let stalls = watchdogStalls(app).filter { $0.start >= start && $0.start <= end }.map { $0.length }
             steps.append((name, stalls))
             print("DEBUG: stalls \(name): \(stalls.count) [\(stalls.map { String(Int($0)) }.joined(separator: ", "))] ms over \(Int((end - start) * 1000)) ms")
         }
@@ -1163,7 +1163,7 @@ final class BookscrollUITests: XCTestCase {
             for _ in 0..<10 { app.swipeUp(velocity: .fast) }
         }
 
-        let all = steps.flatMap(\.stalls)
+        let all = steps.flatMap { $0.stalls }
         print("DEBUG: stalls total \(all.count), longest \(Int(all.max() ?? 0)) ms")
         for (name, stalls) in steps {
             XCTAssertLessThan(stalls.max() ?? 0, 700, "\(name): the main thread stopped for \(Int(stalls.max() ?? 0)) ms")

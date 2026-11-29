@@ -265,7 +265,7 @@ final class SegmentPrefetcher: SegmentSource {
                         }
                     }
                     if last { self.warming = max(0, self.warming - 1) }
-                    self.onPrefetched?(items.flatMap(\.records))
+                    self.onPrefetched?(items.flatMap { $0.records })
                 }
             }
             for book in books {
