@@ -198,21 +198,29 @@ final class CoverStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testCacheHonoursHiddenBooksAndInvalidation() throws {
+    func testCacheHonoursHiddenBooksAndInvalidation() async throws {
         let cache = CoverCache()
         cache.folder = folder
         let id = UUID()
-        XCTAssertNil(cache.image(for: id))
+        let none = await cache.load(id)
+        XCTAssertNil(none)
+        XCTAssertTrue(cache.hasNoImage(id))
         CoverStore.save(Self.imageData(width: 100, height: 150), bookID: id, in: folder)
-        XCTAssertNil(cache.image(for: id), "A miss is remembered until invalidated")
+        let remembered = await cache.load(id)
+        XCTAssertNil(remembered, "A miss is remembered until invalidated")
         let before = cache.version
         cache.invalidate(id)
         XCTAssertGreaterThan(cache.version, before)
-        XCTAssertNotNil(cache.image(for: id))
+        XCTAssertNil(cache.cachedImage(for: id), "Nothing is read until it is loaded")
+        let loaded = try XCTUnwrap(await cache.load(id))
+        XCTAssertLessThanOrEqual(max(loaded.size.width, loaded.size.height) * loaded.scale, CGFloat(CoverCache.avatarPixels))
+        XCTAssertNotNil(cache.cachedImage(for: id), "Kept in memory")
         cache.setHidden([id])
-        XCTAssertNil(cache.image(for: id), "The reader chose the initial")
+        XCTAssertNil(cache.cachedImage(for: id), "The reader chose the initial")
+        let hidden = await cache.load(id)
+        XCTAssertNil(hidden)
         cache.setHidden([])
-        XCTAssertNotNil(cache.image(for: id))
+        XCTAssertNotNil(cache.cachedImage(for: id))
     }
 }
 
