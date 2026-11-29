@@ -85,12 +85,14 @@ struct ReaderDocument {
         return ReaderDocument(text: result, pieces: pieces, pictures: pictures)
     }
 
-    /// A picture fills the width, up to one and a half times as tall as it is wide. A small
-    /// picture keeps its own size (a pixel to a point), as in a book, and is not stretched.
-    static func pictureSize(_ entry: BookImageEntry, width: CGFloat) -> CGSize {
-        let width = max(1, entry.width > 0 ? min(width, CGFloat(entry.width)) : width)
-        let height = min(width * entry.aspectRatio, width * 1.5)
-        return CGSize(width: (height / max(entry.aspectRatio, 0.01)).rounded(), height: height.rounded())
+    /// A picture fills the page's width, up to one and a half times as tall as the page is
+    /// wide. A small picture keeps its own size (a pixel to a point), as in a book, and is not
+    /// stretched. A tall, thin picture is never shown narrower than a point.
+    static func pictureSize(_ entry: BookImageEntry, width page: CGFloat) -> CGSize {
+        let page = max(1, page)
+        let width = entry.width > 0 ? min(page, CGFloat(entry.width)) : page
+        let height = min(width * entry.aspectRatio, page * 1.5)
+        return CGSize(width: max(1, (height / max(entry.aspectRatio, 0.01)).rounded()), height: max(1, height.rounded()))
     }
 
     // MARK: Map

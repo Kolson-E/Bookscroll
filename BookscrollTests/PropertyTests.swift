@@ -560,7 +560,8 @@ final class PropertyTests: XCTestCase {
     }
 
     /// A picture in the reader is never wider than the page or its own size, never taller than
-    /// one and a half times its width, and never empty.
+    /// one and a half times the page's width, and never empty (a 24 × 2000 picture was 0
+    /// points wide).
     func testReaderPictureSizeBounds() {
         property("picture size", cases: 3000) { rng in
             let width = Int.random(in: 1...4000, using: &rng)
@@ -571,7 +572,8 @@ final class PropertyTests: XCTestCase {
             let size = ReaderDocument.pictureSize(entry, width: page)
             let available = min(page, CGFloat(width))
             XCTAssertLessThanOrEqual(size.width, available.rounded(.up) + 1, "\(width)×\(height) on \(page)")
-            XCTAssertLessThanOrEqual(size.height, (available * 1.5).rounded(.up) + 1)
+            XCTAssertLessThanOrEqual(size.height, (page * 1.5).rounded(.up) + 1)
+            if height <= width { XCTAssertGreaterThanOrEqual(size.width, available.rounded(.down) - 1, "A wide picture fills what it can") }
             XCTAssertGreaterThan(size.width, 0)
             XCTAssertGreaterThan(size.height, 0)
         }

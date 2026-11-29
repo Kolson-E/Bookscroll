@@ -8,6 +8,22 @@ final class ScrollChromeTests: XCTestCase {
         ScrollChromeMotion(navigationDistance: 44, tabDistance: 83 + ScrollChromeMotion.tabShadowRoom)
     }
 
+    /// Found by the Z3 model (tools/formal/prove.py): an ease that changes its target keeps
+    /// its speed, and a speed away from the new goal carried the bars past their end.
+    func testAnEaseThatChangesItsTargetStaysInRange() {
+        var motion = iPhone()
+        motion.place(motion.fullDistance - 1)
+        motion.carry(velocity: 5000, toward: motion.fullDistance)
+        motion.settle(toward: 0, dt: 1.0 / 60)
+        XCTAssertTrue(motion.hidden >= 0 && motion.hidden <= motion.fullDistance, "hidden \(motion.hidden)")
+        var arrived = false
+        for _ in 0..<120 where !arrived {
+            arrived = motion.settle(toward: 0, dt: 1.0 / 60)
+            XCTAssertTrue(motion.hidden >= 0 && motion.hidden <= motion.fullDistance)
+        }
+        XCTAssertTrue(arrived)
+    }
+
     func testTheBarsMovePointForPointWithTheContent() {
         var motion = iPhone()
         XCTAssertTrue(motion.isShown)

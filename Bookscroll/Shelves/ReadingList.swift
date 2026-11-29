@@ -124,13 +124,6 @@ final class ReadingListStore {
         save(all)
     }
 
-    /// Reorders the sets, as `List.onMove` gives it.
-    func moveSets(fromOffsets source: IndexSet, toOffset destination: Int) {
-        var all = sets
-        all.move(fromOffsets: source, toOffset: destination)
-        save(all)
-    }
-
     /// Reorders the books of one set, as `List.onMove` gives it.
     func moveBooks(in setID: UUID, fromOffsets source: IndexSet, toOffset destination: Int) {
         save(sets.map { existing in

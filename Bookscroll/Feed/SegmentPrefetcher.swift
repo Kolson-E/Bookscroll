@@ -46,9 +46,6 @@ final class SegmentPrefetcher: SegmentSource {
     static var ahead: Int { onePlan.ahead }
     static var refillBelow: Int { onePlan.refillBelow }
     static var keepBehind: Int { onePlan.keepBehind }
-    /// Posts of each book read when a mixed feed opens (after the post before its place),
-    /// with many books; fewer books read more (`mixDepth`).
-    static let warmCount = 4
     /// Most books read ahead when a mixed feed opens, so a very large library stays small in
     /// memory (about 5 posts each).
     static let warmBookLimit = 800
@@ -91,11 +88,6 @@ final class SegmentPrefetcher: SegmentSource {
     init(store: LibraryStore) {
         self.store = store
         self.container = store.context.container
-    }
-
-    /// One book mode for `bookID`; nil keeps nothing.
-    var focusID: UUID? {
-        !isMixed && candidates.count == 1 ? candidates.first : nil
     }
 
     /// One book mode: keeps the posts of this book ahead. Another book (or nil) clears what is
@@ -256,7 +248,7 @@ final class SegmentPrefetcher: SegmentSource {
     }
 
     /// Mixed feeds: reads, for each book, the post before its place (for the chapter line)
-    /// and the next `warmCount` posts, in the background, and hands them over in groups.
+    /// and the next posts (the plan's depth), in the background, and hands them over in groups.
     private func warm(_ books: [FeedBook], style: PostStyle) {
         let books = Array(books.prefix(max(0, Self.warmBookLimit - lanes.count)))
         guard !books.isEmpty else { return }

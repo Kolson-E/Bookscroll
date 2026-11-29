@@ -134,7 +134,9 @@ struct ScrollChromeMotion: Equatable, Sendable {
         // The spring's exact motion over `dt`, so the frame rate does not change the path.
         let time = dt.isFinite ? min(max(dt, 0), 0.1) : 0
         let rate = Self.settleRate
-        let velocity = Double(settleVelocity)
+        // A speed away from the goal (the target changed during an ease) would carry the bars
+        // past their end; the ease starts again from rest instead.
+        let velocity = Double(settleVelocity) * distance > 0 ? 0 : Double(settleVelocity)
         let c = velocity + rate * distance
         let decay = exp(-rate * time)
         var next = (distance + c * time) * decay
