@@ -156,10 +156,10 @@ final class BookImageTests: XCTestCase {
     func testDataLinksGiveTheirBytes() {
         let png = Self.picture(width: 60, height: 40, transparent: true)
         let link = "data:image/png;base64," + png.base64EncodedString()
-        XCTAssertEqual(EPUBParser.dataURIBytes(link), png)
-        XCTAssertEqual(EPUBParser.dataURIBytes("DATA:image/png;BASE64," + png.base64EncodedString(options: .lineLength64Characters)), png, "Any case, with line breaks")
-        XCTAssertNil(EPUBParser.dataURIBytes("data:image/svg+xml,%3Csvg%2F%3E"), "Not base64")
-        XCTAssertNil(EPUBParser.dataURIBytes("../Images/a.png"))
+        XCTAssertEqual(EPUBBookParser.dataURIBytes(link), png)
+        XCTAssertEqual(EPUBBookParser.dataURIBytes("DATA:image/png;BASE64," + png.base64EncodedString(options: .lineLength64Characters)), png, "Any case, with line breaks")
+        XCTAssertNil(EPUBBookParser.dataURIBytes("data:image/svg+xml,%3Csvg%2F%3E"), "Not base64")
+        XCTAssertNil(EPUBBookParser.dataURIBytes("../Images/a.png"))
         XCTAssertEqual(HTMLTextExtractor.image(name: "img", attributes: ["srcset": "a.png 1x, b.png 2x"])?.source, "a.png", "srcset when there is no src")
     }
 
