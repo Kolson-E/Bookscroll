@@ -137,9 +137,11 @@ final class BookscrollUITests: XCTestCase {
 
     /// Scrolls a list until `element` is on screen (rows below the fold are not in the tree).
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 {
+        // A row just above the screen (back from the row below it) is found by scrolling up
+        // first; then the list is scrolled down.
+        for attempt in 0..<10 {
             if element.exists && element.isHittable { break }
-            app.swipeUp(velocity: .slow)
+            if attempt < 2 && !element.exists { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
         scrollAboveTabBar(element, in: app)
     }

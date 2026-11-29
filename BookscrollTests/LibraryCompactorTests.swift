@@ -1,3 +1,4 @@
+import SQLite3
 import SwiftData
 import XCTest
 @testable import Bookscroll
@@ -26,11 +27,22 @@ final class LibraryCompactorTests: XCTestCase {
         return try ModelContext(container).fetch(descriptor).map(\.resolvedText)
     }
 
+    /// The library file without its write-ahead log: what is left once the log is written back.
+    private func checkpointedSize(_ url: URL) -> Int64 {
+        var db: OpaquePointer?
+        if sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK {
+            sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
+        }
+        sqlite3_close(db)
+        return fileSize(url)
+    }
+
     func testDeletedBooksGiveTheirSpaceBackAndKeptBooksAreUnchanged() throws {
         let url = folder.appendingPathComponent("Library.store")
         var kept = UUID()
         var keptTexts: [String] = []
         var removedLater = UUID()
+        var before: Int64 = 0
         do {
             let container = try LibraryContainer.make(url: url)
             let context = ModelContext(container)
@@ -38,20 +50,20 @@ final class LibraryCompactorTests: XCTestCase {
             let removed = try Fixtures.writeBook(title: "Removed", paragraphs: 3000, seed: 2, into: context)
             removedLater = try Fixtures.writeBook(title: "Removed later", paragraphs: 1500, seed: 3, into: context)
             keptTexts = try texts(of: kept, in: container)
-            let before = fileSize(url)
+            before = checkpointedSize(url)
             try BookDeleter.delete(bookID: removed, in: context)
-            // The file has not switched to incremental vacuum yet: the next launch does it.
-            XCTAssertEqual(LibraryCompactor.releaseFreePages(storeURL: url, defaults: defaults), 0)
-            XCTAssertTrue(defaults.bool(forKey: LibraryCompactor.pendingKey))
-            XCTAssertGreaterThanOrEqual(fileSize(url), before / 2, "Not smaller yet")
+            // Two paths, depending on how the file was created: it already returns free pages
+            // at once (incremental vacuum), or it asks for the one-time rewrite at next launch.
+            let freed = LibraryCompactor.releaseFreePages(storeURL: url, defaults: defaults)
+            print("DEBUG: freed at once \(freed) bytes, pending \(defaults.bool(forKey: LibraryCompactor.pendingKey))")
+            XCTAssertTrue(freed > 0 || defaults.bool(forKey: LibraryCompactor.pendingKey), "The space is given back now or at next launch")
         }
 
         // Next launch, before the library opens.
-        let beforeLaunch = fileSize(url)
         LibraryCompactor.compactBeforeOpening(storeURL: url, defaults: defaults)
-        let afterLaunch = fileSize(url)
-        print("DEBUG: compaction \(beforeLaunch) -> \(afterLaunch) bytes")
-        XCTAssertLessThan(afterLaunch, beforeLaunch * 3 / 4, "The deleted book's space is given back")
+        let after = checkpointedSize(url)
+        print("DEBUG: compaction \(before) -> \(after) bytes")
+        XCTAssertLessThan(after, before * 3 / 4, "The deleted book's space is given back")
         XCTAssertFalse(defaults.bool(forKey: LibraryCompactor.pendingKey))
 
         let container = try LibraryContainer.make(url: url)

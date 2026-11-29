@@ -19,7 +19,8 @@ enum SearchSnippet {
             }
         }
         // The window of `maximumWords` words with the most matches, the earliest on ties, then
-        // moved back so that its first match has up to three words before it.
+        // moved on so that its first match has at most three words before it (the earliest
+        // window often ends at the match).
         let size = min(maximumWords, words.count)
         var best = 0
         var bestCount = -1
@@ -35,7 +36,7 @@ enum SearchSnippet {
             }
         }
         if let firstMatch = (best..<(best + size)).first(where: { matched[$0] }) {
-            best = max(0, min(best, firstMatch - 3))
+            best = min(max(best, firstMatch - 3), words.count - size)
         }
         let end = min(words.count, best + size)
 

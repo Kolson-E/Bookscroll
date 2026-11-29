@@ -77,7 +77,10 @@ final class TabBarStyleView: UIView {
     /// button. Each icon is moved by the distance between its centre and its button's centre.
     private func centreIcons(in tabBar: UITabBar) {
         tabBar.layoutIfNeeded()
-        let buttons = tabBar.subviews.filter { $0 is UIControl }.sorted { $0.frame.minX < $1.frame.minX }
+        // The buttons are not always direct subviews (iOS 18 puts them in a container), so they
+        // are found anywhere under the bar, left to right.
+        let buttons = Self.tabButtons(in: tabBar)
+            .sorted { $0.convert($0.bounds, to: tabBar).minX < $1.convert($1.bounds, to: tabBar).minX }
         guard let items = tabBar.items, buttons.count == items.count else { return }
         var moved = false
         for (button, item) in zip(buttons, items) {
@@ -93,6 +96,19 @@ final class TabBarStyleView: UIView {
             moved = true
         }
         if moved { tabBar.setNeedsLayout() }
+    }
+
+    /// The tab buttons: controls under the bar that show an icon, not nested in one another.
+    private static func tabButtons(in view: UIView) -> [UIControl] {
+        var result: [UIControl] = []
+        for subview in view.subviews {
+            if let control = subview as? UIControl, firstImageView(in: control) != nil {
+                result.append(control)
+            } else {
+                result += tabButtons(in: subview)
+            }
+        }
+        return result
     }
 
     private static func firstImageView(in view: UIView) -> UIImageView? {
