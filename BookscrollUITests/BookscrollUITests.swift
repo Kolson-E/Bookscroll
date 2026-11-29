@@ -1084,6 +1084,93 @@ final class BookscrollUITests: XCTestCase {
 
     // MARK: Accessibility
 
+    // MARK: Lag
+
+    /// The main-thread stalls the app's watchdog saw (`-UITestWatchdog`), as (start, length in
+    /// milliseconds); start is seconds since 1970, shared with this process.
+    private func watchdogStalls(_ app: XCUIApplication) -> [(start: TimeInterval, length: Double)] {
+        let readout = app.descendants(matching: .any).matching(identifier: "debug.watchdog").firstMatch
+        guard readout.waitForExistence(timeout: 5), let value = readout.value as? String else { return [] }
+        return value.split(separator: ";").compactMap { pair in
+            let parts = pair.split(separator: ":")
+            guard parts.count == 2, let start = TimeInterval(parts[0]), let length = Double(parts[1]) else { return nil }
+            return (start, length)
+        }
+    }
+
+    /// A large library (200 books with covers, pictures, a 1500-paragraph book) is scrolled in
+    /// every part that loads in the background: Mix, One book, the Library list, search and
+    /// Saved. The app's watchdog records each time the main thread could not answer within
+    /// 100 ms; the stalls inside each step are printed (CI greps "DEBUG:") and checked.
+    /// XCTest itself reads the screen between gestures, which also uses the app's main thread,
+    /// so the limits leave room for that.
+    func testALargeLibraryScrollsWithoutStalls() {
+        let app = launch(sampleBooks: false, extra: ["-UITestLargeLibrary", "-UITestWatchdog"], stopOnFailure: false)
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 120), "The feed opens with a large library")
+        // The first posts of every book are read in the background now; let that finish.
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+
+        var steps: [(name: String, stalls: [Double])] = []
+        func step(_ name: String, _ body: () -> Void) {
+            let start = Date().timeIntervalSince1970
+            body()
+            let end = Date().timeIntervalSince1970
+            let stalls = watchdogStalls(app).filter { $0.start >= start && $0.start <= end }.map(\.length)
+            steps.append((name, stalls))
+            print("DEBUG: stalls \(name): \(stalls.count) [\(stalls.map { String(Int($0)) }.joined(separator: ", "))] ms over \(Int((end - start) * 1000)) ms")
+        }
+
+        step("mix") {
+            for _ in 0..<14 { app.swipeUp(velocity: .fast) }
+            // Bookmarks for the Saved step.
+            let bookmark = app.buttons["Bookmark"].firstMatch
+            for _ in 0..<3 where bookmark.waitForExistence(timeout: 3) {
+                bookmark.tap()
+                app.swipeUp()
+            }
+        }
+        step("one book") {
+            openToolbarMenu(app, "Feed mode", choice: "The Long Road").tap()
+            XCTAssertTrue(app.navigationBars["The Long Road"].waitForExistence(timeout: 10))
+            for _ in 0..<20 { app.swipeUp(velocity: .fast) }
+        }
+        step("library") {
+            tab(app, "Library")
+            XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
+            for _ in 0..<10 { app.swipeUp(velocity: .fast) }
+            for _ in 0..<4 { app.swipeDown(velocity: .fast) }
+        }
+        step("search") {
+            let field = app.searchFields.firstMatch
+            if !field.isHittable { for _ in 0..<6 where !field.isHittable { app.swipeDown(velocity: .fast) } }
+            field.tap()
+            field.typeText("river")
+            let result = app.descendants(matching: .any)["search.result"].firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 15), "Search finds paragraphs in a large library")
+            for _ in 0..<5 { app.swipeUp(velocity: .fast) }
+            let cancel = app.buttons["Cancel"].firstMatch
+            if cancel.exists && cancel.isHittable { cancel.tap() }
+        }
+        step("saved") {
+            tab(app, "Saved")
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        }
+        step("feed again") {
+            tab(app, "Feed")
+            openToolbarMenu(app, "Feed mode", choice: "Mix all books").tap()
+            XCTAssertTrue(app.navigationBars["Feed"].waitForExistence(timeout: 10))
+            for _ in 0..<10 { app.swipeUp(velocity: .fast) }
+        }
+
+        let all = steps.flatMap(\.stalls)
+        print("DEBUG: stalls total \(all.count), longest \(Int(all.max() ?? 0)) ms")
+        for (name, stalls) in steps {
+            XCTAssertLessThan(stalls.max() ?? 0, 700, "\(name): the main thread stopped for \(Int(stalls.max() ?? 0)) ms")
+            XCTAssertLessThanOrEqual(stalls.filter { $0 >= 250 }.count, 3, "\(name): \(stalls.filter { $0 >= 250 }.count) stalls of 250 ms or more")
+        }
+    }
+
     func testAccessibilityAuditLightTheme() throws {
         try runAudit(extra: ["-appTheme", "light"], prefix: "light")
     }

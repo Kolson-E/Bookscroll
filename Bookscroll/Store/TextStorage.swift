@@ -6,7 +6,8 @@ import SwiftData
 ///
 /// Integrity first: the text is written, read back from the files, and every post's text is
 /// rebuilt from it and compared byte for byte with the text the post had. Only when all of them
-/// match are the rows' copies cleared, in one save. A book where any post differs keeps its
+/// match are the rows' copies cleared, in saves of `saveBatch` rows (a run cut short goes on
+/// at the next launch, after the rows still holding text are checked again). A book where any post differs keeps its
 /// rows' text as before, and is not tried again.
 enum TextStorage {
     /// Books whose posts could not be rebuilt exactly; they keep their text in the rows.
@@ -90,6 +91,10 @@ enum TextStorage {
         return result
     }
 
+    /// Rows cleared per save. Small saves keep each write short, so the feed's own saves (the
+    /// reading place) never wait long behind the conversion.
+    static let saveBatch = 500
+
     static func migrateBook(id: UUID, ordinal: Int, total: Int, container: ModelContainer, root: URL = BookTextStore.directory) -> BookOutcome {
         let context = ModelContext(container)
         context.autosaveEnabled = false
@@ -101,16 +106,12 @@ enum TextStorage {
                 sortBy: [SortDescriptor(\.indexKey)]
             ))
         }
-        // One save converts a whole book, so its first paragraph tells.
+        // A book is converted when none of its rows keeps text.
         let lower = SegmentKey.lowerBound(ordinal: ordinal, style: .paragraph)
-        let upper = SegmentKey.upperBound(ordinal: ordinal, style: .paragraph)
-        var first = FetchDescriptor<Segment>(
-            predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper },
-            sortBy: [SortDescriptor(\.indexKey)]
-        )
-        first.fetchLimit = 1
-        guard let probe = try? context.fetch(first).first else { return .notNeeded }
-        guard !probe.text.isEmpty else { return .notNeeded }
+        let upper = SegmentKey.lowerBound(ordinal: ordinal + 1, style: .paragraph)
+        var probe = FetchDescriptor<Segment>(predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper && $0.text != "" })
+        probe.fetchLimit = 1
+        guard let withText = try? context.fetch(probe), !withText.isEmpty else { return .notNeeded }
 
         let paragraphs: [Segment]
         let passages: [Segment]
@@ -121,21 +122,36 @@ enum TextStorage {
             return .failed
         }
         let all = paragraphs + passages
-        guard all.allSatisfy({ !$0.text.isEmpty }) else { return .kept }
-        // The paragraphs joined by the blank line are the book's text, which every offset uses.
-        let text = paragraphs.map(\.text).joined(separator: Segmenter.separator)
-        guard (text as NSString).length == total else { return .kept }
-        let posts: [Post] = all.map { ($0.style, $0.charStart, $0.charEnd, $0.text) }
-        guard storeOnce(text: text, paragraphStarts: paragraphs.map(\.charStart), posts: posts, bookID: id, root: root) else {
-            return .kept
+        let posts: [Post] = all.filter { !$0.text.isEmpty }.map { ($0.style, $0.charStart, $0.charEnd, $0.text) }
+        var wroteText = false
+        if posts.count < all.count {
+            // An earlier run stopped part way: the text is stored and some rows are cleared.
+            // The rest are cleared only when they match the stored text byte for byte.
+            guard let reader = BookTextStore.Reader(bookID: id, root: root),
+                  reader.manifest.total == total,
+                  reader.matches(posts) else { return .kept }
+        } else {
+            // The paragraphs joined by the blank line are the book's text, which every offset uses.
+            let text = paragraphs.map(\.text).joined(separator: Segmenter.separator)
+            guard (text as NSString).length == total else { return .kept }
+            guard storeOnce(text: text, paragraphStarts: paragraphs.map(\.charStart), posts: posts, bookID: id, root: root) else {
+                return .kept
+            }
+            wroteText = true
         }
-        for segment in all { segment.text = "" }
-        do {
-            try context.save()
-        } catch {
-            context.rollback()
-            BookTextStore.remove(bookID: id, in: root)
-            return .failed
+        var saved = false
+        let pending = all.filter { !$0.text.isEmpty }
+        for start in stride(from: 0, to: pending.count, by: saveBatch) {
+            for segment in pending[start ..< min(start + saveBatch, pending.count)] { segment.text = "" }
+            do {
+                try context.save()
+                saved = true
+            } catch {
+                context.rollback()
+                // Rows already cleared read the stored text, so it stays once any save went in.
+                if wroteText && !saved { BookTextStore.remove(bookID: id, in: root) }
+                return .failed
+            }
         }
         return .converted
     }

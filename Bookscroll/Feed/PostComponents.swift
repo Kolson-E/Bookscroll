@@ -206,37 +206,56 @@ struct AvatarView: View {
     var textStyle: Font.TextStyle = .title2
     /// The book, to show its cover or the reader's photo. Nil shows the initial.
     var bookID: UUID? = nil
-    /// An image to show instead of looking one up (share cards render off screen).
+    /// An image to show instead of looking one up.
     var image: UIImage? = nil
+    /// Reads the cover at once (share cards draw off screen in one pass, with no later redraw).
+    var loadsSynchronously = false
+
+    @State private var loaded: (id: UUID, image: UIImage)?
+
+    private var cache: CoverCache { CoverCache.shared }
 
     private var shownImage: UIImage? {
         if let image { return image }
         guard let bookID else { return nil }
-        return CoverCache.shared.image(for: bookID)
+        if let cached = cache.cachedImage(for: bookID) { return cached }
+        if let loaded, loaded.id == bookID, !cache.hasNoImage(bookID) { return loaded.image }
+        return loadsSynchronously ? cache.imageNow(for: bookID) : nil
     }
 
     var body: some View {
-        if let shownImage {
-            // A cover is taller than wide; the circle shows its top centre, where titles are.
-            Image(uiImage: shownImage)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size, height: size, alignment: .top)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Theme.separator, lineWidth: 0.5))
-        } else {
-            Circle()
-                .fill(BookColor.color(title: title, author: author))
-                .frame(width: size, height: size)
-                .overlay {
-                    Text(initial)
-                        .font(.system(textStyle, design: .serif).weight(.bold))
-                        .foregroundStyle(.white)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-                        .padding(size * 0.12)
-                }
+        Group {
+            if let shownImage {
+                // A cover is taller than wide; the circle shows its top centre, where titles are.
+                Image(uiImage: shownImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size, alignment: .top)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Theme.separator, lineWidth: 0.5))
+            } else {
+                Circle()
+                    .fill(BookColor.color(title: title, author: author))
+                    .frame(width: size, height: size)
+                    .overlay {
+                        Text(initial)
+                            .font(.system(textStyle, design: .serif).weight(.bold))
+                            .foregroundStyle(.white)
+                            .minimumScaleFactor(0.5)
+                            .lineLimit(1)
+                            .padding(size * 0.12)
+                    }
+            }
         }
+        // The file is read and decoded off the main thread (`CoverCache.load`).
+        .task(id: loadKey) {
+            guard image == nil, !loadsSynchronously, let bookID, cache.cachedImage(for: bookID) == nil, !cache.hasNoImage(bookID) else { return }
+            if let image = await cache.load(bookID) { loaded = (bookID, image) }
+        }
+    }
+
+    private var loadKey: String {
+        "\(bookID?.uuidString ?? "")|\(cache.version)"
     }
 
     private var initial: String {
@@ -519,11 +538,10 @@ struct PostRow: View {
         .contextMenu {
             contextMenuItems
         } preview: {
-            if let peek = actions.peek() {
-                PeekView(content: peek)
-            } else {
-                PeekView(content: PeekContent(bookTitle: post.bookTitle, progressLine: post.fullProgressLine, before: [], post: [post.segment], after: [], highlight: post.segment.charStart..<post.segment.charEnd))
-            }
+            // SwiftUI builds this closure each time the row draws, so it only makes a view
+            // whose body reads the paragraphs: that runs when the preview shows (a long press),
+            // not for every post that scrolls by.
+            PeekPreview(post: post, peek: actions.peek)
         }
     }
 

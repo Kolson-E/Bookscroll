@@ -208,6 +208,10 @@ private struct BookList: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        // The covers of the first rows are decoded in the background before they show.
+        .task(id: "\(books.count)|\(sort.rawValue)|\(status.rawValue)|\(format.rawValue)") {
+            CoverCache.shared.prefetch(books.prefix(40).map(\.id))
+        }
         .overlay {
             if allBooks.isEmpty && app.importer.jobs.isEmpty {
                 ContentUnavailableView {
@@ -602,10 +606,11 @@ private struct LibrarySearchResults: View {
             // Waits for typing to pause before it searches.
             try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled else { return }
-            books = app.store.feedBooks().filter {
-                $0.title.localizedStandardContains(query) || $0.author.localizedStandardContains(query)
-            }
-            paragraphs = app.searchText(query)
+            // Read off the main thread: typing never waits for the search.
+            let found = await app.loadSearch(query)
+            guard !Task.isCancelled else { return }
+            books = found.books
+            paragraphs = found.paragraphs
             searched = true
         }
     }

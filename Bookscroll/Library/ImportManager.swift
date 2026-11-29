@@ -48,6 +48,8 @@ final class ImportManager {
 
     @ObservationIgnored private var queue: [(id: UUID, source: Source)] = []
     @ObservationIgnored private var isRunning = false
+    /// More files wait after the one being imported.
+    var hasQueuedWork: Bool { !queue.isEmpty }
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     /// True while files are waiting or importing.
@@ -106,7 +108,11 @@ final class ImportManager {
             var skipsDuplicates = false
             if case let .file(_, _, skips) = source { skipsDuplicates = skips }
             let result: Result<UUID, Error> = await Task.detached(priority: .userInitiated) {
+                // A PDF reports each page: only whole percents reach the main thread, so a
+                // large import does not flood it with updates.
+                let throttle = ProgressThrottle()
                 let progress: (Double) -> Void = { value in
+                    guard throttle.shouldSend(value) else { return }
                     Task { @MainActor [weak self] in
                         self?.update(jobID) { $0.progress = value }
                     }
@@ -251,5 +257,19 @@ enum FileStaging {
                 }
             }
         }
+    }
+}
+
+/// Lets a progress value through when it moved by at least a percent (or reached the end).
+final class ProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = -1.0
+
+    func shouldSend(_ value: Double) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard value >= 1 || value - last >= 0.01 || value < last else { return false }
+        last = value
+        return true
     }
 }

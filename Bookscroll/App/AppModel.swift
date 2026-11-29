@@ -235,6 +235,8 @@ final class AppModel {
     var errorMessage: String?
 
     let container: ModelContainer
+    /// Reads the library off the main thread (Saved, search, widgets, Spotlight, reader).
+    let reader: LibraryReader
     let store: LibraryStore
     let marks: MarkStore
     let shelves: ShelfStore
@@ -267,6 +269,7 @@ final class AppModel {
         platform: Bool = false
     ) {
         self.container = container
+        self.reader = LibraryReader(container: container)
         self.searchIndex = searchIndex
         let store = LibraryStore(context: container.mainContext)
         self.store = store
@@ -284,7 +287,7 @@ final class AppModel {
         self.platformEnabled = platform
         readingActivity.isEnabled = { AppSettings.shared.liveActivity }
         importer.onImported = { [weak self] in
-            self?.libraryDidChange()
+            self?.importedBook()
         }
         importer.coverFolder = CoverCache.shared.folder
         feed.onRead = { [weak self] reads, readCharacters in
@@ -550,7 +553,30 @@ final class AppModel {
         importer.enqueue(files)
     }
 
+    @ObservationIgnored private var lastLibraryChange = Date.distantPast
+    @ObservationIgnored private var pendingLibraryChange: Task<Void, Never>?
+
+    /// A book finished importing. The first book of a bulk import shows at once; while more
+    /// files wait, the library (feed, marks, covers, search) is read again at most every two
+    /// seconds, and once more when the last file is done.
+    private func importedBook(now: Date = .now) {
+        if !importer.hasQueuedWork || now.timeIntervalSince(lastLibraryChange) >= 2 {
+            libraryDidChange()
+            return
+        }
+        guard pendingLibraryChange == nil else { return }
+        pendingLibraryChange = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self, self.pendingLibraryChange != nil else { return }
+            self.libraryDidChange()
+        }
+    }
+
     func libraryDidChange() {
+        pendingLibraryChange?.cancel()
+        pendingLibraryChange = nil
+        lastLibraryChange = .now
+        store.invalidateBooks()
         libraryVersion += 1
         feed.reloadBooks()
         marks.reload()
@@ -584,7 +610,7 @@ final class AppModel {
 
     /// The app is in front again.
     func sceneDidBecomeActive() {
-        folderSync.sync()
+        folderSync.syncInBackground()
         readingActivity.endAll()
     }
 
@@ -610,29 +636,69 @@ final class AppModel {
         }
     }
 
-    func refreshPlatform(now: Date = .now) {
+    @ObservationIgnored private var platformRun: Task<Void, Never>?
+
+    /// Brings the widgets and Spotlight up to date. The book list is read here; the text at the
+    /// reader's place, the highlights and the cover files are read off the main thread.
+    /// Returns the run, so callers (tests) can wait for it.
+    @discardableResult
+    func refreshPlatform(now: Date = .now) -> Task<Void, Never>? {
         platformRefresh?.cancel()
-        guard platformEnabled else { return }
+        guard platformEnabled else { return nil }
         let books = store.allBooks()
-        widgets.update(widgetSnapshot(books: books, now: now))
-        spotlight.update(spotlightEntries(books: books))
+        let facts = Self.widgetFacts(books)
+        let current = WidgetContent.currentBook(facts)
+        let currentBook = current.flatMap { store.feedBook(id: $0.id) }
+        let covers = books.map { (id: $0.id, shows: $0.showsCover) }
+        let bookFacts = books.map { book in
+            SpotlightContent.BookFacts(
+                id: book.id, title: book.title, author: book.author,
+                percent: TextUtils.percent(book.positionOffset, of: book.totalCharacters),
+                isFinished: book.finishedAt != nil, thumbnail: nil
+            )
+        }
+        let marks = marks.index.all
+        let table = feedBookTable()
+        let folder = CoverCache.shared.folder
+        let previous = platformRun
+        // The app may be leaving the front: finish this short job before it is suspended.
+        let assertion = UIApplication.shared.beginBackgroundTask(withName: "Widgets and Spotlight")
+        let run = Task { [weak self] in
+            await previous?.value
+            let read = await self?.reader.run(priority: .utility) { context in
+                (
+                    upNext: currentBook.map { LibraryLists.upNext(book: $0, offset: current?.positionOffset ?? 0, in: context) } ?? "",
+                    highlights: LibraryLists.highlights(marks: marks, books: table, limit: SpotlightContent.highlightLimit, in: context),
+                    thumbnails: covers.map { $0.shows ? CoverStore.thumbnailURL(bookID: $0.id, in: folder) : nil }
+                )
+            }
+            if let self, let read {
+                self.widgets.update(self.snapshot(current: current, upNext: read.upNext, now: now))
+                let withCovers = zip(bookFacts, read.thumbnails).map { facts, thumbnail in
+                    SpotlightContent.BookFacts(
+                        id: facts.id, title: facts.title, author: facts.author, percent: facts.percent,
+                        isFinished: facts.isFinished, thumbnail: thumbnail
+                    )
+                }
+                self.spotlight.update(Self.spotlightEntries(books: withCovers, highlights: read.highlights))
+            }
+            if assertion != .invalid { UIApplication.shared.endBackgroundTask(assertion) }
+        }
+        platformRun = run
+        return run
     }
 
-    func widgetSnapshot(books: [Book], now: Date = .now) -> WidgetSnapshot {
-        let facts = books.map {
+    private static func widgetFacts(_ books: [Book]) -> [WidgetContent.BookFacts] {
+        books.map {
             WidgetContent.BookFacts(
                 id: $0.id, title: $0.title, author: $0.author, totalCharacters: $0.totalCharacters,
                 positionOffset: $0.positionOffset, lastReadAt: $0.lastReadAt, finishedAt: $0.finishedAt
             )
         }
-        let current = WidgetContent.currentBook(facts)
-        var upNext = ""
-        if let current, let book = store.feedBook(id: current.id) {
-            let style: PostStyle = book.passagesOnly ? .passage : .paragraph
-            upNext = store.segmentsOverlapping(start: current.positionOffset, end: current.positionOffset + 1, book: book, style: style, limit: 1)
-                .first?.text ?? ""
-        }
-        return WidgetContent.snapshot(
+    }
+
+    private func snapshot(current: WidgetContent.BookFacts?, upNext: String, now: Date) -> WidgetSnapshot {
+        WidgetContent.snapshot(
             book: current,
             upNext: upNext,
             timeLeft: current.map { stats.timeToRead(characters: $0.totalCharacters - $0.positionOffset) } ?? 0,
@@ -642,6 +708,17 @@ final class AppModel {
         )
     }
 
+    /// What the widgets show, read on the main context (tests).
+    func widgetSnapshot(books: [Book], now: Date = .now) -> WidgetSnapshot {
+        let current = WidgetContent.currentBook(Self.widgetFacts(books))
+        var upNext = ""
+        if let current, let book = store.feedBook(id: current.id) {
+            upNext = LibraryLists.upNext(book: book, offset: current.positionOffset, in: store.context)
+        }
+        return snapshot(current: current, upNext: upNext, now: now)
+    }
+
+    /// What Spotlight holds, read on the main context (tests).
     func spotlightEntries(books: [Book]) -> [SpotlightEntry] {
         let bookFacts = books.map { book in
             SpotlightContent.BookFacts(
@@ -653,10 +730,15 @@ final class AppModel {
                 thumbnail: CoverCache.shared.thumbnailURL(for: book.id)
             )
         }
-        let highlightFacts = highlights().prefix(SpotlightContent.highlightLimit).map {
+        let highlights = LibraryLists.highlights(marks: marks.index.all, books: feedBookTable(), limit: SpotlightContent.highlightLimit, in: store.context)
+        return Self.spotlightEntries(books: bookFacts, highlights: highlights)
+    }
+
+    private static func spotlightEntries(books: [SpotlightContent.BookFacts], highlights: [HighlightItem]) -> [SpotlightEntry] {
+        let highlightFacts = highlights.map {
             SpotlightContent.HighlightFacts(id: $0.id, bookTitle: $0.bookTitle, bookAuthor: $0.bookAuthor, text: $0.text)
         }
-        return SpotlightContent.entries(books: bookFacts, highlights: Array(highlightFacts))
+        return SpotlightContent.entries(books: books, highlights: highlightFacts)
     }
 
     // MARK: Links
@@ -868,7 +950,8 @@ final class AppModel {
             store: store,
             book: book,
             charStart: charStart,
-            charEnd: charEnd
+            charEnd: charEnd,
+            reader: reader
         )
         readerRequest = ReaderRequest(model: model)
     }
@@ -958,67 +1041,40 @@ final class AppModel {
         ))
     }
 
+    private func feedBookTable() -> [UUID: FeedBook] {
+        Dictionary(uniqueKeysWithValues: store.feedBooks().map { ($0.id, $0) })
+    }
+
     /// Posts for the Saved tab, newest mark first, in the current post style. With `color`,
-    /// only bookmarks of that colour.
+    /// only bookmarks of that colour. On the main context (tests); the Saved tab uses
+    /// `loadSavedPosts`.
     func savedPosts(filter: SavedFilter, style: PostStyle, color: MarkColor? = nil) -> [FeedPost] {
-        let books = Dictionary(uniqueKeysWithValues: store.feedBooks().map { ($0.id, $0) })
-        var seen = Set<String>()
-        var result: [FeedPost] = []
-        for mark in marks.index.all where mark.kind == filter.kind && (color == nil || mark.color == color) {
-            guard let book = books[mark.bookID] else { continue }
-            let segments = store.segmentsOverlapping(
-                start: mark.charStart,
-                end: mark.charEnd,
-                book: book,
-                style: book.effectiveStyle(style)
-            )
-            for segment in segments {
-                let post = FeedPost(segment: segment, book: book, showsThreadButton: true)
-                if seen.insert(post.id).inserted {
-                    result.append(post)
-                }
-            }
-        }
-        return result
+        LibraryLists.savedPosts(marks: marks.index.all, books: feedBookTable(), filter: filter, style: style, color: color, in: store.context)
+    }
+
+    /// `savedPosts`, read off the main thread.
+    func loadSavedPosts(filter: SavedFilter, style: PostStyle, color: MarkColor? = nil) async -> [FeedPost] {
+        let marks = marks.index.all
+        let books = feedBookTable()
+        return await reader.run { LibraryLists.savedPosts(marks: marks, books: books, filter: filter, style: style, color: color, in: $0) }
     }
 
     /// Number of bookmarks of each colour (books being deleted are left out).
     func bookmarkCounts() -> [MarkColor: Int] {
-        let bookIDs = Set(store.feedBooks().map(\.id))
-        var counts: [MarkColor: Int] = [:]
-        for mark in marks.index.all where mark.kind == .bookmark && bookIDs.contains(mark.bookID) {
-            counts[mark.color, default: 0] += 1
-        }
-        return counts
+        LibraryLists.bookmarkCounts(marks: marks.index.all, bookIDs: Set(store.feedBooks().map(\.id)))
     }
 
-    /// Highlights for the Saved tab, newest first, with the exact highlighted text.
+    /// Highlights for the Saved tab, newest first, with the exact highlighted text. On the
+    /// main context (tests); the Saved tab uses `loadHighlights`.
     func highlights() -> [HighlightItem] {
-        let books = Dictionary(uniqueKeysWithValues: store.feedBooks().map { ($0.id, $0) })
-        var result: [HighlightItem] = []
-        for mark in marks.index.all where mark.kind == .highlight {
-            guard let book = books[mark.bookID] else { continue }
-            let paragraphs = store.segmentsOverlapping(start: mark.charStart, end: mark.charEnd, book: book, style: .paragraph)
-            let pieces = paragraphs.compactMap { paragraph -> String? in
-                let text = paragraph.text as NSString
-                let lower = max(mark.charStart, paragraph.charStart) - paragraph.charStart
-                let upper = min(mark.charEnd, paragraph.textEnd) - paragraph.charStart
-                guard lower < upper else { return nil }
-                let piece = text.substring(with: NSRange(location: lower, length: upper - lower))
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                return piece.isEmpty ? nil : piece
-            }
-            guard !pieces.isEmpty else { continue }
-            result.append(HighlightItem(
-                mark: mark,
-                bookTitle: book.title,
-                bookAuthor: book.author,
-                chapter: paragraphs.first?.chapter ?? "",
-                percent: TextUtils.percent(mark.charStart, of: book.totalCharacters),
-                text: pieces.joined(separator: "\n\n")
-            ))
-        }
-        return result
+        LibraryLists.highlights(marks: marks.index.all, books: feedBookTable(), in: store.context)
+    }
+
+    /// `highlights`, read off the main thread.
+    func loadHighlights(limit: Int = .max) async -> [HighlightItem] {
+        let marks = marks.index.all
+        let books = feedBookTable()
+        return await reader.run { LibraryLists.highlights(marks: marks, books: books, limit: limit, in: $0) }
     }
 
     func copyHighlight(_ item: HighlightItem) {
@@ -1031,26 +1087,22 @@ final class AppModel {
 
     // MARK: Search
 
-    /// Paragraphs in any book that contain every word of `query`, best matches first.
+    /// Paragraphs in any book that contain every word of `query`, best matches first. On the
+    /// main context (tests); the Library uses `loadSearch`.
     func searchText(_ query: String, limit: Int = 50) -> [TextSearchResult] {
-        guard let searchIndex else { return [] }
-        let hits = searchIndex.search(query, limit: limit)
-        guard !hits.isEmpty else { return [] }
-        let books = Dictionary(uniqueKeysWithValues: store.feedBooks().map { ($0.id, $0) })
-        return hits.compactMap { hit in
-            guard let book = books[hit.bookID],
-                  let paragraph = store.segments(book: book, style: .paragraph, from: hit.index, limit: 1).first,
-                  paragraph.index == hit.index else { return nil }
-            return TextSearchResult(
-                bookID: book.id,
-                bookTitle: book.title,
-                index: hit.index,
-                charStart: paragraph.charStart,
-                charEnd: paragraph.charEnd,
-                chapter: paragraph.chapter,
-                percent: TextUtils.percent(paragraph.charStart, of: book.totalCharacters),
-                // A contentless index holds no text: the line comes from the paragraph itself.
-                snippet: hit.snippet.isEmpty ? SearchSnippet.make(text: paragraph.text, query: query) : hit.snippet
+        LibraryLists.searchResults(query, index: searchIndex, books: feedBookTable(), limit: limit, in: store.context)
+    }
+
+    /// Library search off the main thread: books by title or author, and paragraphs. The
+    /// index can be busy adding a book; the search waits for it there, not on the main thread.
+    func loadSearch(_ query: String, limit: Int = 50) async -> (books: [FeedBook], paragraphs: [TextSearchResult]) {
+        let books = store.feedBooks()
+        let index = searchIndex
+        return await reader.run { context in
+            let table = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
+            return (
+                books: LibraryLists.matchingBooks(query, in: books),
+                paragraphs: LibraryLists.searchResults(query, index: index, books: table, limit: limit, in: context)
             )
         }
     }

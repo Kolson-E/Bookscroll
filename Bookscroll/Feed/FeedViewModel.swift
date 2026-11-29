@@ -80,9 +80,9 @@ final class FeedViewModel {
 
     func postAppeared(_ id: String) {
         guard let engine, let index = engine.index(ofPost: id) else { return }
-        // One book mode reads its posts from memory, so it can load further ahead.
-        let margin = prefetcher.focusID == nil ? 8 : 20
-        if index >= engine.posts.count - margin { loadMore() }
+        // The next posts come from memory (`SegmentPrefetcher`), so the next page can load
+        // well before the end.
+        if index >= engine.posts.count - 20 { loadMore() }
         if index <= 2 { loadEarlier() }
     }
 
@@ -169,6 +169,7 @@ final class FeedViewModel {
 
     /// Picks up imported or deleted books.
     func reloadBooks() {
+        store.invalidateBooks()
         let latest = store.feedBooks()
         guard let engine else {
             if configured { rebuild() }
@@ -181,6 +182,8 @@ final class FeedViewModel {
         }
         engine.updateBooks(latest)
         books = latest
+        prefetcher.booksChanged(mode: mode, books: latest)
+        BookImageCache.shared.prefetchEntries(latest.map(\.id))
         if engine.posts.count < FeedEngine.pageSize { engine.loadMore() }
         sync()
     }
@@ -219,15 +222,13 @@ final class FeedViewModel {
     }
 
     private func rebuild(excluding excluded: UUID? = nil) {
+        store.invalidateBooks()
         books = store.feedBooks().filter { $0.id != excluded }
         if case let .single(id) = mode, !books.contains(where: { $0.id == id }) {
             mode = .mix
         }
-        if case let .single(id) = mode {
-            prefetcher.focus(on: id)
-        } else {
-            prefetcher.focus(on: nil)
-        }
+        prefetcher.configure(mode: mode, books: books, style: style)
+        BookImageCache.shared.prefetchEntries(books.map(\.id))
         let engine = FeedEngine(
             source: prefetcher,
             books: books,
@@ -253,6 +254,15 @@ final class FeedViewModel {
         posts = engine.posts
         isAtEnd = engine.isAtEnd
         prepareLayout(of: new)
+        prepareImages(of: new)
+    }
+
+    /// Decodes the avatars and book pictures of new posts in the background, before their
+    /// rows come on screen.
+    private func prepareImages(of new: [FeedPost]) {
+        guard !new.isEmpty else { return }
+        CoverCache.shared.prefetch(new.map(\.bookID))
+        BookImageCache.shared.prefetch(posts: new.map { (bookID: $0.bookID, start: $0.segment.charStart, end: $0.segment.charEnd) })
     }
 
     /// Posts whose line counts were handed to `PostTextMeasure.prepare`.

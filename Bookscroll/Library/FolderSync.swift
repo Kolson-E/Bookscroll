@@ -104,8 +104,9 @@ final class FolderSync {
         lastSync = defaults.object(forKey: Key.lastSync) as? Date
     }
 
-    /// Starts syncing `folder` (from the Files picker) and imports what is in it now.
-    func choose(_ folder: URL) {
+    /// Starts syncing `folder` (from the Files picker) and imports what is in it now. The
+    /// folder is read off the main thread; `completion` gets the number of files queued.
+    func choose(_ folder: URL, completion: ((Int) -> Void)? = nil) {
         let accessing = folder.startAccessingSecurityScopedResource()
         defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
         do {
@@ -117,9 +118,10 @@ final class FolderSync {
             save()
         } catch {
             errorMessage = "The folder could not be synced: \(error.localizedDescription)"
+            completion?(0)
             return
         }
-        sync()
+        syncInBackground(completion: completion)
     }
 
     /// Stops syncing. Books already imported stay.
@@ -155,6 +157,48 @@ final class FolderSync {
         if !new.isEmpty { enqueue(new, folder) }
         return new.count
     }
+
+    /// `sync`, with the folder read off the main thread (it can be a large iCloud folder).
+    /// Runs when the app comes to the front; runs never overlap. `completion` gets the
+    /// number of new files.
+    func syncInBackground(now: Date = .now, completion: ((Int) -> Void)? = nil) {
+        guard !isScanning, let folder = resolveFolder() else {
+            completion?(0)
+            return
+        }
+        isScanning = true
+        let name = folderName ?? folder.lastPathComponent
+        Task {
+            let files: [String: URL]? = await Task.detached(priority: .utility) {
+                let accessing = folder.startAccessingSecurityScopedResource()
+                defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
+                guard (try? folder.checkResourceIsReachable()) == true else { return nil }
+                var files: [String: URL] = [:]
+                for file in FolderScan.bookFiles(in: folder) {
+                    files[FolderScan.relativePath(of: file, in: folder)] = file
+                }
+                return files
+            }.value
+            isScanning = false
+            guard let files else {
+                errorMessage = "The folder \u{201C}\(name)\u{201D} cannot be found. Choose it again, or stop syncing."
+                completion?(0)
+                return
+            }
+            errorMessage = nil
+            var new: [URL] = []
+            for key in files.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) where seen.insert(key).inserted {
+                if let file = files[key] { new.append(file) }
+            }
+            lastSync = now
+            lastSyncCount = new.count
+            save()
+            if !new.isEmpty { enqueue(new, folder) }
+            completion?(new.count)
+        }
+    }
+
+    @ObservationIgnored private var isScanning = false
 
     private func resolveFolder() -> URL? {
         guard let bookmark else { return nil }

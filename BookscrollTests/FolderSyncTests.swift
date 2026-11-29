@@ -34,6 +34,23 @@ final class FolderSyncTests: XCTestCase {
 
     // MARK: Scan
 
+    func testABackgroundSyncQueuesOnlyNewFiles() async throws {
+        try file("one.txt")
+        let sync = FolderSync(defaults: defaults)
+        var queued: [String] = []
+        sync.enqueue = { urls, _ in queued += self.names(urls) }
+        let chosen = expectation(description: "first sync")
+        sync.choose(folder) { _ in chosen.fulfill() }
+        await fulfillment(of: [chosen], timeout: 30)
+        try file("two.txt")
+        let again = expectation(description: "second sync")
+        var count = -1
+        sync.syncInBackground { count = $0; again.fulfill() }
+        await fulfillment(of: [again], timeout: 30)
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(queued, ["one.txt", "two.txt"])
+    }
+
     func testScanFindsBookFilesInSubfoldersAndSkipsTheRest() throws {
         try file("a.epub")
         try file("Novels/b.txt")
@@ -54,7 +71,7 @@ final class FolderSyncTests: XCTestCase {
 
     // MARK: Sync
 
-    func testSyncQueuesEachNewFileOnceAndRemembersTheFolder() throws {
+    func testSyncQueuesEachNewFileOnceAndRemembersTheFolder() async throws {
         try file("one.txt")
         try file("Sub/two.txt")
         let sync = FolderSync(defaults: defaults)
@@ -65,8 +82,10 @@ final class FolderSyncTests: XCTestCase {
             queued.append(self.names(urls))
         }
 
-        sync.choose(folder)
+        let chosen = expectation(description: "first sync")
+        sync.choose(folder) { _ in chosen.fulfill() }
         XCTAssertTrue(sync.isOn)
+        await fulfillment(of: [chosen], timeout: 30)
         XCTAssertEqual(sync.folderName, folder.lastPathComponent)
         XCTAssertEqual(queued, [["one.txt", "Sub/two.txt"]])
         XCTAssertEqual(sync.lastSyncCount, 2)
@@ -97,11 +116,13 @@ final class FolderSyncTests: XCTestCase {
         }
     }
 
-    func testAMissingFolderShowsAnError() throws {
+    func testAMissingFolderShowsAnError() async throws {
         let gone = folder.appendingPathComponent("Gone", isDirectory: true)
         try FileManager.default.createDirectory(at: gone, withIntermediateDirectories: true)
         let sync = FolderSync(defaults: defaults)
-        sync.choose(gone)
+        let chosen = expectation(description: "first sync")
+        sync.choose(gone) { _ in chosen.fulfill() }
+        await fulfillment(of: [chosen], timeout: 30)
         XCTAssertNil(sync.errorMessage)
         try FileManager.default.removeItem(at: gone)
         XCTAssertEqual(sync.sync(), 0)
@@ -120,8 +141,14 @@ final class FolderSyncTests: XCTestCase {
         let finished = expectation(description: "queue finished")
         app.importer.onQueueFinished = { finished.fulfill() }
 
-        app.folderSync.choose(folder)
-        XCTAssertEqual(app.importer.jobs.count, 3)
+        let chosen = expectation(description: "first sync")
+        var queuedJobs = 0
+        app.folderSync.choose(folder) { _ in
+            queuedJobs = app.importer.jobs.count
+            chosen.fulfill()
+        }
+        await fulfillment(of: [chosen], timeout: 30)
+        XCTAssertEqual(queuedJobs, 3)
         XCTAssertEqual(app.selectedTab, .settings, "A sync does not change the tab")
         await fulfillment(of: [finished], timeout: 60)
 

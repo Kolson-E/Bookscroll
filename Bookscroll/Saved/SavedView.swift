@@ -12,6 +12,8 @@ struct SavedView: View {
     @State private var posts: [FeedPost] = []
     @State private var highlights: [HighlightItem] = []
     @State private var counts: [MarkColor: Int] = [:]
+    /// The lists were read at least once (they load off the main thread).
+    @State private var hasLoaded = false
 
     private var colorFilter: MarkColor? { MarkColor(rawValue: colorRaw) }
 
@@ -41,7 +43,9 @@ struct SavedView: View {
                     colorChips
                 }
                 ThemedDivider()
-                if isEmpty {
+                if isEmpty && !hasLoaded {
+                    Color.clear.frame(maxHeight: .infinity)
+                } else if isEmpty {
                     ContentUnavailableView {
                         Label(emptyTitle, systemImage: emptySymbol)
                     } description: {
@@ -77,22 +81,30 @@ struct SavedView: View {
             .themedNavigationBar()
         }
         .task(id: reloadKey) {
+            // The lists are read off the main thread (`AppModel.loadSavedPosts`).
             if filter == .highlights {
-                highlights = app.highlights()
+                let items = await app.loadHighlights()
+                guard !Task.isCancelled else { return }
+                highlights = items
                 posts = []
+                hasLoaded = true
             } else {
                 counts = app.bookmarkCounts()
                 // A colour with no bookmarks left falls back to all bookmarks.
                 if let colorFilter, counts[colorFilter, default: 0] == 0 {
                     colorRaw = ""
+                    hasLoaded = true
                     return
                 }
-                posts = app.savedPosts(
+                let loaded = await app.loadSavedPosts(
                     filter: filter,
                     style: PostStyle(rawValue: styleRaw) ?? .paragraph,
                     color: colorFilter
                 )
+                guard !Task.isCancelled else { return }
+                posts = loaded
                 highlights = []
+                hasLoaded = true
             }
         }
     }

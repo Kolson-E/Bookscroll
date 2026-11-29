@@ -432,23 +432,35 @@ final class LibraryAppTests: XCTestCase {
 
     func testAvatarPhotoAndCoverChoice() async throws {
         let (app, first, second) = try await makeApp()
-        XCTAssertNil(CoverCache.shared.image(for: first))
+        let avatar1 = await CoverCache.shared.load(first)
+
+        XCTAssertNil(avatar1)
 
         XCTAssertFalse(app.setAvatarPhoto(bookID: first, data: Data("nope".utf8)))
         XCTAssertTrue(app.setAvatarPhoto(bookID: first, data: CoverStoreTests.imageData(width: 400, height: 400)))
         XCTAssertTrue(CoverStore.hasImage(bookID: first, photo: true, in: folder))
-        XCTAssertNotNil(CoverCache.shared.image(for: first))
-        XCTAssertNil(CoverCache.shared.image(for: second))
+        let avatar2 = await CoverCache.shared.load(first)
+
+        XCTAssertNotNil(avatar2)
+        let avatar3 = await CoverCache.shared.load(second)
+
+        XCTAssertNil(avatar3)
 
         app.setShowsCover(false, bookID: first)
         XCTAssertEqual(app.store.book(id: first)?.showsCover, false)
-        XCTAssertNil(CoverCache.shared.image(for: first), "The initial shows")
+        let avatar4 = await CoverCache.shared.load(first)
+
+        XCTAssertNil(avatar4, "The initial shows")
         app.setShowsCover(true, bookID: first)
-        XCTAssertNotNil(CoverCache.shared.image(for: first))
+        let avatar5 = await CoverCache.shared.load(first)
+
+        XCTAssertNotNil(avatar5)
 
         app.removeAvatarPhoto(bookID: first)
         XCTAssertFalse(CoverStore.hasImage(bookID: first, photo: true, in: folder))
-        XCTAssertNil(CoverCache.shared.image(for: first))
+        let avatar6 = await CoverCache.shared.load(first)
+
+        XCTAssertNil(avatar6)
     }
 
     func testCoverChoiceIsReadAtLaunch() async throws {
@@ -459,7 +471,9 @@ final class LibraryAppTests: XCTestCase {
         try XCTUnwrap(LibraryStore(context: context).book(id: id)).showsCover = false
         try context.save()
         _ = AppModel(container: container)
-        XCTAssertNil(CoverCache.shared.image(for: id))
+        let avatar7 = await CoverCache.shared.load(id)
+
+        XCTAssertNil(avatar7)
     }
 
     func testDeletingABookRemovesItsImages() async throws {

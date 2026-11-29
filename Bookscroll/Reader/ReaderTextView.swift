@@ -30,6 +30,8 @@ struct ReaderTextView: UIViewRepresentable {
         view.dataDetectorTypes = []
         view.accessibilityIdentifier = "reader.text"
         view.onLayout = { [weak coordinator = context.coordinator] in coordinator?.refresh() }
+        // Paragraphs read in the background arrive later: show them when they do.
+        model.onParagraphsChanged = { [weak coordinator = context.coordinator] in coordinator?.refresh() }
         context.coordinator.textView = view
         return view
     }
@@ -65,6 +67,8 @@ struct ReaderTextView: UIViewRepresentable {
             let style = makeStyle(for: textView)
             let newStyleKey = "\(parent.dynamicTypeSize)|\(style.color)|\(Int(style.pictureWidth))|\(Theme.highlight)|\(Theme.marker)|\(textView.traitCollection.userInterfaceStyle.rawValue)"
             let paragraphs = model.paragraphs
+            // Still reading the first paragraphs (`ContextReaderModel`): nothing to lay out yet.
+            guard !paragraphs.isEmpty else { return }
             let newParagraphsKey = "\(paragraphs.first?.index ?? -1)-\(paragraphs.last?.index ?? -1)-\(paragraphs.count)"
             if newStyleKey != styleKey || newParagraphsKey != paragraphsKey {
                 let anchor = document == nil ? nil : topAnchor()

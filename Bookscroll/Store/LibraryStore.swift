@@ -21,15 +21,31 @@ final class LibraryStore: SegmentSource {
 
     // MARK: Books
 
+    /// The last `allBooks()` answer. Views ask for the books many times while they draw; the
+    /// list is read again only after a book was added, deleted or hidden for deletion
+    /// (`invalidateBooks`). The books themselves are live objects, so a change of place,
+    /// title or state shows without a new read.
+    private var cachedBooks: [Book]?
+
     /// Books in the library, newest first. Books being deleted are left out.
     func allBooks() -> [Book] {
+        if let cachedBooks, cachedBooks.allSatisfy({ $0.modelContext != nil && !$0.deletionPending }) {
+            return cachedBooks
+        }
         let descriptor = FetchDescriptor<Book>(
             predicate: #Predicate { $0.deletionPending == false },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
         let books = (try? context.fetch(descriptor)) ?? []
         for book in books { bookCache[book.id] = book }
+        cachedBooks = books
         return books
+    }
+
+    /// Reads the book list again at the next `allBooks()` (a book was added or removed through
+    /// another context).
+    func invalidateBooks() {
+        cachedBooks = nil
     }
 
     /// What the storage report needs about each book.
@@ -98,18 +114,21 @@ final class LibraryStore: SegmentSource {
         save()
         try BookDeleter.delete(bookID: id, in: context)
         bookCache[id] = nil
+        cachedBooks = nil
     }
 
     /// Hides a book at once. `BookDeleter` then removes its rows.
     func markForDeletion(id: UUID) {
         guard let book = book(id: id) else { return }
         book.deletionPending = true
+        cachedBooks = nil
         save()
     }
 
     /// Drops the cached object for a book deleted through another context.
     func forgetBook(id: UUID) {
         bookCache[id] = nil
+        cachedBooks = nil
     }
 
     private var lastSave = Date.distantPast
@@ -131,46 +150,21 @@ final class LibraryStore: SegmentSource {
     // MARK: Segments
 
     func segments(book: FeedBook, style: PostStyle, from index: Int, limit: Int) -> [SegmentRecord] {
-        guard index >= 0, limit > 0 else { return [] }
-        let lower = SegmentKey.make(ordinal: book.ordinal, style: style, value: index)
-        let upper = SegmentKey.upperBound(ordinal: book.ordinal, style: style)
-        var descriptor = FetchDescriptor<Segment>(
-            predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper },
-            sortBy: [SortDescriptor(\.indexKey)]
-        )
-        descriptor.fetchLimit = limit
-        return ((try? context.fetch(descriptor)) ?? []).map(SegmentRecord.init)
+        SegmentQuery.segments(book: book, style: style, from: index, limit: limit, in: context)
     }
 
     /// Segments before `index` (exclusive), oldest first.
     func segments(book: FeedBook, style: PostStyle, before index: Int, limit: Int) -> [SegmentRecord] {
-        guard index > 0, limit > 0 else { return [] }
-        let lower = SegmentKey.lowerBound(ordinal: book.ordinal, style: style)
-        let upper = SegmentKey.make(ordinal: book.ordinal, style: style, value: index)
-        var descriptor = FetchDescriptor<Segment>(
-            predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper },
-            sortBy: [SortDescriptor(\.indexKey, order: .reverse)]
-        )
-        descriptor.fetchLimit = limit
-        return ((try? context.fetch(descriptor)) ?? []).map(SegmentRecord.init).reversed()
+        SegmentQuery.segments(book: book, style: style, before: index, limit: limit, in: context)
     }
 
     func indexContaining(offset: Int, book: FeedBook, style: PostStyle) -> Int? {
-        let lower = SegmentKey.lowerBound(ordinal: book.ordinal, style: style)
-        let target = SegmentKey.make(ordinal: book.ordinal, style: style, value: max(0, offset))
-        var descriptor = FetchDescriptor<Segment>(
-            predicate: #Predicate { $0.offsetKey >= lower && $0.offsetKey <= target },
-            sortBy: [SortDescriptor(\.offsetKey, order: .reverse)]
-        )
-        descriptor.fetchLimit = 1
-        return (try? context.fetch(descriptor).first)?.index
+        SegmentQuery.indexContaining(offset: offset, book: book, style: style, in: context)
     }
 
     /// Segments whose ranges overlap `start..<end`, in order.
     func segmentsOverlapping(start: Int, end: Int, book: FeedBook, style: PostStyle, limit: Int = 64) -> [SegmentRecord] {
-        guard let first = indexContaining(offset: start, book: book, style: style) else { return [] }
-        return segments(book: book, style: style, from: first, limit: limit)
-            .filter { $0.charStart < end && start < $0.charEnd }
+        SegmentQuery.segmentsOverlapping(start: start, end: end, book: book, style: style, limit: limit, in: context)
     }
 
     // MARK: Marks

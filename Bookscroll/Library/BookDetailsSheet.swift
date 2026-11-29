@@ -187,9 +187,21 @@ struct BookDetailsSheet: View {
         title = book.title
         author = book.author
         showsCover = book.showsCover
+        // The cover and photo files are read and decoded off the main thread.
         let folder = CoverCache.shared.folder
-        cover = (try? Data(contentsOf: CoverStore.url(bookID: bookID, photo: false, in: folder))).flatMap(UIImage.init(data:))
-        savedPhoto = (try? Data(contentsOf: CoverStore.url(bookID: bookID, photo: true, in: folder))).flatMap(UIImage.init(data:))
+        let bookID = bookID
+        Task {
+            let images = await Task.detached(priority: .userInitiated) { () -> (UIImage?, UIImage?) in
+                func read(photo: Bool) -> UIImage? {
+                    guard let data = try? Data(contentsOf: CoverStore.url(bookID: bookID, photo: photo, in: folder)),
+                          let image = UIImage(data: data) else { return nil }
+                    return image.preparingForDisplay() ?? image
+                }
+                return (read(photo: false), read(photo: true))
+            }.value
+            cover = images.0
+            savedPhoto = images.1
+        }
     }
 
     private func loadPhoto(_ item: PhotosPickerItem) async {

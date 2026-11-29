@@ -12,6 +12,11 @@ enum UITestSupport {
     static let sampleBooksArgument = "-UITestSampleBooks"
     /// Also put a picture after the first paragraph of each sample book.
     static let sampleImagesArgument = "-UITestSampleImages"
+    /// A large library: `largeLibraryCount` generated books with covers, some with pictures,
+    /// and one long book (`largeLibraryLongTitle`), for the stall test.
+    static let largeLibraryArgument = "-UITestLargeLibrary"
+    static let largeLibraryCount = 200
+    static let largeLibraryLongTitle = "The Long Road"
     // Settings can be given as launch arguments, for example `-appTheme light`: UserDefaults
     // reads them before the stored values.
 
@@ -35,6 +40,18 @@ enum UITestSupport {
             container = try LibraryContainer.make(inMemory: true)
         } catch {
             fatalError("The UI test library could not be created: \(error)")
+        }
+        if arguments.contains(largeLibraryArgument) {
+            // Covers go to an empty temporary folder too.
+            let covers = FileManager.default.temporaryDirectory.appendingPathComponent("UITestCovers", isDirectory: true)
+            try? FileManager.default.removeItem(at: covers)
+            try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
+            CoverCache.shared.folder = covers
+            do {
+                try addLargeLibrary(to: container.mainContext, covers: covers)
+            } catch {
+                fatalError("The UI test large library could not be added: \(error)")
+            }
         }
         if arguments.contains(sampleBooksArgument) {
             do {
@@ -85,6 +102,48 @@ enum UITestSupport {
             if ProcessInfo.processInfo.arguments.contains(sampleImagesArgument), let first = segmented.paragraphs.first {
                 addSamplePicture(bookID: id, offset: first.charStart + first.text.utf16.count, hue: n == 0 ? 0.58 : 0.08)
             }
+        }
+    }
+
+    private static func addLargeLibrary(to context: ModelContext, covers: URL) throws {
+        for n in 0...largeLibraryCount {
+            let isLong = n == largeLibraryCount
+            let count = isLong ? 1500 : 30 + n % 40
+            var paragraphs: [ParsedParagraph] = []
+            for i in 0..<count {
+                let length = 1 + (i * 5 + n) % 6
+                let text = (0..<length).map { sentences[(i + $0 * 3 + n) % sentences.count] }.joined(separator: " ")
+                paragraphs.append(ParsedParagraph(text: text, chapter: "Chapter \(i / 15 + 1)"))
+            }
+            let parsed = ParsedBook(
+                title: isLong ? largeLibraryLongTitle : String(format: "Shelf Book %03d", n),
+                author: "Author \(n % 37)",
+                format: .epub,
+                paragraphs: paragraphs,
+                passagesOnly: false,
+                note: nil
+            )
+            let segmented = Segmenter.segment(parsed.paragraphs)
+            let id = try BookWriter.write(parsed: parsed, segmented: segmented, into: context)
+            if let cover = coverJPEG(hue: CGFloat(n % 24) / 24) {
+                _ = CoverStore.save(cover, bookID: id, in: covers)
+            }
+            if n % 10 == 0, let first = segmented.paragraphs.first {
+                addSamplePicture(bookID: id, offset: first.charStart + first.text.utf16.count, hue: CGFloat(n % 12) / 12)
+            }
+        }
+    }
+
+    /// A 600 × 900 cover: a colour and a band.
+    private static func coverJPEG(hue: CGFloat) -> Data? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 600, height: 900)
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { context in
+            UIColor(hue: hue, saturation: 0.6, brightness: 0.8, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor(white: 1, alpha: 0.85).setFill()
+            context.fill(CGRect(x: 60, y: 300, width: 480, height: 160))
         }
     }
 

@@ -74,7 +74,9 @@ struct FolderSyncView: View {
     }
 
     private func syncNow() {
-        if sync.sync() > 0 { app.selectedTab = .library }
+        sync.syncInBackground { count in
+            if count > 0 { app.selectedTab = .library }
+        }
     }
 }
 

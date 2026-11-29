@@ -223,6 +223,39 @@ final class BookImageCache {
         BookImageStore.url(of: entry, bookID: bookID, in: root)
     }
 
+    /// Books whose lists are being read in the background.
+    private var loadingEntries: Set<UUID> = []
+
+    /// Reads the picture lists of these books in the background, so a post row finds its
+    /// book's list in memory (`entries` reads it at once only when this has not run).
+    func prefetchEntries(_ bookIDs: some Sequence<UUID>) {
+        let missing = Array(Set(bookIDs).filter { entriesByBook[$0] == nil && !loadingEntries.contains($0) })
+        guard !missing.isEmpty else { return }
+        loadingEntries.formUnion(missing)
+        let root = root
+        Task {
+            let lists = await Task.detached(priority: .utility) {
+                missing.map { ($0, BookImageStore.entries(bookID: $0, in: root)) }
+            }.value
+            for (id, entries) in lists {
+                loadingEntries.remove(id)
+                if entriesByBook[id] == nil, root == self.root { entriesByBook[id] = entries }
+            }
+        }
+    }
+
+    /// Decodes, in the background, the pictures of posts about to come on screen.
+    func prefetch(posts: [(bookID: UUID, start: Int, end: Int)]) {
+        let unknown = posts.map(\.bookID).filter { entriesByBook[$0] == nil }
+        if !unknown.isEmpty { prefetchEntries(unknown) }
+        for post in posts where entriesByBook[post.bookID] != nil {
+            for entry in images(bookID: post.bookID, start: post.start, end: post.end)
+            where cachedImage(entry, bookID: post.bookID, pixels: PostImageTile.feedPixels) == nil {
+                Task { _ = await image(entry, bookID: post.bookID, pixels: PostImageTile.feedPixels) }
+            }
+        }
+    }
+
     /// Forgets a book's images (after it was deleted or replaced).
     func invalidate(_ bookID: UUID) {
         entriesByBook[bookID] = nil

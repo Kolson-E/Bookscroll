@@ -7,6 +7,9 @@ import SwiftUI
 @Observable
 final class ContextReaderModel {
     static let window = 25
+    /// Most paragraphs in the reader's text at once. Loading more drops paragraphs at the far
+    /// end, so the text the reader rebuilds stays small however far the reader scrolls.
+    static let maximumParagraphs = 150
 
     let book: FeedBook
     let highlight: Range<Int>
@@ -18,31 +21,139 @@ final class ContextReaderModel {
     var topVisibleIndex: Int?
 
     private let store: LibraryStore
+    /// Reads paragraphs off the main thread. Nil reads them at once (tests).
+    @ObservationIgnored private let reader: LibraryReader?
+    /// The next paragraphs in each direction, read ahead in the background.
+    @ObservationIgnored private var earlierBuffer: [SegmentRecord]?
+    @ObservationIgnored private var laterBuffer: [SegmentRecord]?
+    @ObservationIgnored private var loadingEarlier = false
+    @ObservationIgnored private var loadingLater = false
+    @ObservationIgnored private var wantsEarlier = false
+    @ObservationIgnored private var wantsLater = false
+    /// Called after paragraphs arrive from the background, so the text view updates.
+    @ObservationIgnored var onParagraphsChanged: (() -> Void)?
 
-    init(store: LibraryStore, book: FeedBook, charStart: Int, charEnd: Int) {
+    init(store: LibraryStore, book: FeedBook, charStart: Int, charEnd: Int, reader: LibraryReader? = nil) {
         self.store = store
         self.book = book
+        self.reader = reader
         self.highlight = charStart..<max(charStart + 1, charEnd)
         let anchor = store.indexContaining(offset: charStart, book: book, style: .paragraph) ?? 0
         anchorIndex = anchor
-        let before = store.segments(book: book, style: .paragraph, before: anchor, limit: Self.window)
-        let after = store.segments(book: book, style: .paragraph, from: anchor, limit: Self.window + 1)
-        paragraphs = before + after
-        updateFlags()
+        guard let reader else {
+            let before = store.segments(book: book, style: .paragraph, before: anchor, limit: Self.window)
+            let after = store.segments(book: book, style: .paragraph, from: anchor, limit: Self.window + 1)
+            paragraphs = before + after
+            updateFlags()
+            return
+        }
+        // The sheet opens at once; its paragraphs come from the background a moment later.
+        let window = Self.window
+        Task {
+            let loaded = await reader.run { context in
+                SegmentQuery.segments(book: book, style: .paragraph, before: anchor, limit: window, in: context)
+                    + SegmentQuery.segments(book: book, style: .paragraph, from: anchor, limit: window + 1, in: context)
+            }
+            paragraphs = loaded
+            updateFlags()
+            onParagraphsChanged?()
+            readAhead()
+        }
     }
+
+    /// True until the first paragraphs are there.
+    var isLoading: Bool { paragraphs.isEmpty && reader != nil }
 
     func loadEarlier() {
         guard canLoadEarlier, let first = paragraphs.first else { return }
-        let earlier = store.segments(book: book, style: .paragraph, before: first.index, limit: Self.window)
-        paragraphs.insert(contentsOf: earlier, at: 0)
-        updateFlags()
+        guard reader != nil else {
+            insertEarlier(store.segments(book: book, style: .paragraph, before: first.index, limit: Self.window))
+            return
+        }
+        if let buffer = earlierBuffer, buffer.last.map({ $0.index == first.index - 1 }) ?? true {
+            earlierBuffer = nil
+            insertEarlier(buffer)
+            readAhead()
+        } else {
+            earlierBuffer = nil
+            wantsEarlier = true
+            readAhead()
+        }
     }
 
     func loadLater() {
         guard canLoadLater, let last = paragraphs.last else { return }
-        let later = store.segments(book: book, style: .paragraph, from: last.index + 1, limit: Self.window)
-        paragraphs.append(contentsOf: later)
+        guard reader != nil else {
+            appendLater(store.segments(book: book, style: .paragraph, from: last.index + 1, limit: Self.window))
+            return
+        }
+        if let buffer = laterBuffer, buffer.first.map({ $0.index == last.index + 1 }) ?? true {
+            laterBuffer = nil
+            appendLater(buffer)
+            readAhead()
+        } else {
+            laterBuffer = nil
+            wantsLater = true
+            readAhead()
+        }
+    }
+
+    private func insertEarlier(_ earlier: [SegmentRecord]) {
+        guard !earlier.isEmpty else { return }
+        paragraphs.insert(contentsOf: earlier, at: 0)
+        if paragraphs.count > Self.maximumParagraphs {
+            paragraphs.removeLast(paragraphs.count - Self.maximumParagraphs)
+            laterBuffer = nil
+        }
         updateFlags()
+    }
+
+    private func appendLater(_ later: [SegmentRecord]) {
+        guard !later.isEmpty else { return }
+        paragraphs.append(contentsOf: later)
+        if paragraphs.count > Self.maximumParagraphs {
+            paragraphs.removeFirst(paragraphs.count - Self.maximumParagraphs)
+            earlierBuffer = nil
+        }
+        updateFlags()
+    }
+
+    /// Reads the next paragraphs before and after the loaded ones in the background, so the
+    /// reader takes them from memory when it nears either end.
+    private func readAhead() {
+        guard let reader, let first = paragraphs.first, let last = paragraphs.last else { return }
+        let book = book
+        let window = Self.window
+        if earlierBuffer == nil, !loadingEarlier, first.index > 0 {
+            loadingEarlier = true
+            let before = first.index
+            Task {
+                let loaded = await reader.run { SegmentQuery.segments(book: book, style: .paragraph, before: before, limit: window, in: $0) }
+                loadingEarlier = false
+                guard paragraphs.first?.index == before else { readAhead(); return }
+                earlierBuffer = loaded
+                if wantsEarlier {
+                    wantsEarlier = false
+                    loadEarlier()
+                    onParagraphsChanged?()
+                }
+            }
+        }
+        if laterBuffer == nil, !loadingLater, last.index < book.paragraphCount - 1 {
+            loadingLater = true
+            let after = last.index + 1
+            Task {
+                let loaded = await reader.run { SegmentQuery.segments(book: book, style: .paragraph, from: after, limit: window, in: $0) }
+                loadingLater = false
+                guard (paragraphs.last?.index ?? -1) + 1 == after else { readAhead(); return }
+                laterBuffer = loaded
+                if wantsLater {
+                    wantsLater = false
+                    loadLater()
+                    onParagraphsChanged?()
+                }
+            }
+        }
     }
 
     /// Offset of the top visible paragraph, used by "Continue in feed from here".

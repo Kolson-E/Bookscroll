@@ -15,9 +15,11 @@ struct JumpSheet: View {
     let bookID: UUID
     @State private var percent: Double = 0
     @State private var loaded = false
+    /// The chapter table, decoded once off the main thread (not each time the slider moves).
+    @State private var chapters: [ChapterEntry] = []
+    @State private var chaptersLoaded = false
 
     private var book: FeedBook? { app.store.feedBook(id: bookID) }
-    private var chapters: [ChapterEntry] { app.store.chapters(bookID: bookID) }
 
     var body: some View {
         NavigationStack {
@@ -44,6 +46,11 @@ struct JumpSheet: View {
             guard !loaded, let book else { return }
             loaded = true
             percent = Double(TextUtils.percent(book.positionOffset, of: book.totalCharacters))
+        }
+        .task {
+            let table = app.store.book(id: bookID)?.chapterTable
+            chapters = await Task.detached(priority: .userInitiated) { DerivedData.decode(table) }.value
+            chaptersLoaded = true
         }
     }
 
@@ -76,7 +83,10 @@ struct JumpSheet: View {
             .listRowBackground(Theme.secondaryBackground)
 
             Section {
-                if chapters.isEmpty {
+                if chapters.isEmpty && !chaptersLoaded {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                } else if chapters.isEmpty {
                     Text("This book has no chapter labels.")
                         .foregroundStyle(Theme.secondaryText)
                 } else {

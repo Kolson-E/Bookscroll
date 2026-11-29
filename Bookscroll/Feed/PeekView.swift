@@ -11,6 +11,25 @@ struct PeekContent {
     let highlight: Range<Int>
 }
 
+/// The long-press preview of a post. The paragraphs around the post are read in `body`, which
+/// runs only when the preview is shown.
+@MainActor
+struct PeekPreview: View {
+    let post: FeedPost
+    let peek: () -> PeekContent?
+
+    var body: some View {
+        if let content = peek() {
+            PeekView(content: content)
+        } else {
+            PeekView(content: PeekContent(
+                bookTitle: post.bookTitle, progressLine: post.fullProgressLine, before: [], post: [post.segment], after: [],
+                highlight: post.segment.charStart..<post.segment.charEnd
+            ))
+        }
+    }
+}
+
 /// Context peek: two paragraphs before the post and two after, with the post highlighted.
 @MainActor
 struct PeekView: View {

@@ -147,7 +147,7 @@ struct ShareCardView: View {
     private var postCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                AvatarView(title: content.title, author: content.author, size: 44, bookID: content.bookID)
+                AvatarView(title: content.title, author: content.author, size: 44, bookID: content.bookID, loadsSynchronously: true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(content.title)
                         .font(.headline)

@@ -16,6 +16,7 @@ struct BookscrollApp: App {
         // Spotlight, widgets and the Live Activity; off for UI tests, which use a throwaway library.
         var platform = true
         #if DEBUG
+        if MainThreadWatchdog.isRequested { MainThreadWatchdog.shared.start() }
         if let testContainer = UITestSupport.makeContainerIfRequested() {
             container = testContainer
             searchIndex = try? SearchIndex.inMemory()
@@ -106,6 +107,7 @@ struct RootView: View {
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
+        .watchdogReadout()
         .tint(Theme.accent)
         .preferredColorScheme(settings.theme.colorScheme)
         .fileImporter(

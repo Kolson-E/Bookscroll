@@ -133,6 +133,28 @@ final class TextStorageTests: XCTestCase {
         XCTAssertEqual(defaults.stringArray(forKey: TextStorage.keptBooksKey), [id.uuidString], "Not tried again")
     }
 
+    func testAConversionCutShortGoesOnAtTheNextRun() throws {
+        let container = try Fixtures.makeContainer()
+        let book = parsed("Partial", paragraphs: 700, seed: 5)
+        let segmented = Segmenter.segment(book.paragraphs)
+        let id = try BookWriter.write(parsed: book, segmented: segmented, into: ModelContext(container), storesTextOnce: false)
+        let before = try records(id, in: container)
+        // The text was stored and the first rows cleared, then the app stopped.
+        let posts: [TextStorage.Post] = (segmented.paragraphs + segmented.passages).map { ($0.style, $0.charStart, $0.charEnd, $0.text) }
+        XCTAssertTrue(TextStorage.storeOnce(text: segmented.normalizedText, paragraphStarts: segmented.paragraphs.map(\.charStart), posts: posts, bookID: id))
+        let context = ModelContext(container)
+        let first = try context.fetch(FetchDescriptor<Segment>(predicate: #Predicate { $0.bookID == id }, sortBy: [SortDescriptor(\.indexKey)]))
+        for row in first.prefix(40) { row.text = "" }
+        try context.save()
+        XCTAssertEqual(try records(id, in: container), before, "Half converted, every post still reads the same")
+
+        let ordinal = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<Book>()).first).ordinal
+        XCTAssertEqual(TextStorage.migrateBook(id: id, ordinal: ordinal, total: segmented.totalCharacters, container: container), .converted)
+        XCTAssertTrue(try rows(id, in: container).allSatisfy { $0.text.isEmpty })
+        XCTAssertEqual(try records(id, in: container), before)
+        XCTAssertGreaterThan(before.count, TextStorage.saveBatch, "More rows than one save")
+    }
+
     // MARK: Clean-up
 
     func testFoldersOfGoneBooksAreRemovedOnlyWhenOld() throws {

@@ -576,12 +576,33 @@ The search screen comes in a later phase; this part is the engine.
   its text each time it appears.
 - **Measured ahead, in the background.** When the feed loads new posts, their line counts are
   computed off the main thread, so a row that comes on screen finds the answer ready.
-- **One book mode reads ahead.** `Feed/SegmentPrefetcher.swift` keeps the next 150–450
-  posts of the open book in memory. They are read in the background, in a model context of
-  their own, with their text already taken out of the compressed book text, so the feed takes
-  its next posts without a fetch on the main thread. One book mode also loads the next page
-  20 posts before the end (other modes: 8). Mix, shelves and the reading list read from the
-  library as before, so a large library costs no extra memory.
+- **Nothing the feed scrolls to is read on the main thread.** `Feed/SegmentPrefetcher.swift`
+  keeps the next posts in memory. They are read in the background, in model contexts of their
+  own, with their text already taken out of the compressed book text, so the feed takes its
+  next posts without a fetch on the main thread.
+  - One book mode keeps the next 150–450 posts of the open book and loads the next page 20
+    posts before the end (other modes: 8).
+  - Mix, shelves and the reading list read the first posts of every book in the feed when it
+    opens (up to 800 books), then the next posts of each book when it runs low. With few books
+    each book holds more (4 posts each with many books, 12 with 6, 62 with one), because a
+    page of 30 posts is made at once.
+- **Covers and pictures decode in the background.** Avatars are downsampled to 200 px off the
+  main thread and kept in a 60 MB cache; the Library reads ahead the covers of its first 40
+  rows, and the feed reads ahead the covers and pictures of each new page. A picture's place
+  list (its manifest) is read in the background when the feed opens.
+- **Lists build in the background.** The Saved tab (bookmarks and highlights), Library search,
+  the widgets and Spotlight read the library in a context of their own
+  (`Store/SegmentQuery.swift` `LibraryReader`, `App/LibraryLists.swift`). The book list is
+  read once and kept until a book is added, deleted or hidden.
+- **The reader pages from memory.** The reader opens at once and fills a moment later; the
+  next 25 paragraphs before and after are read ahead in the background, and it keeps at most
+  150 paragraphs. Jump to reads its chapter list in the background.
+- **Long press.** The peek preview reads its paragraphs only when a post is pressed, not each
+  time a row draws.
+- **Imports and folders.** Import progress reaches the screen only in steps of 1 %. A queue of
+  imports reloads the library at most every 2 seconds. The synced folder is scanned in the
+  background. The conversion to text stored once saves in batches of 500 rows, so it never
+  holds the library for long, and goes on where it stopped if the app is closed.
 - **Skim filter.** Each scroll frame updates only the posts on screen (usually two to four),
   so the filter's cost does not grow with the feed.
 - **Launch.** Before the first screen the app opens the library and the search index and
@@ -591,6 +612,16 @@ The search screen comes in a later phase; this part is the engine.
   more than one and a half intervals after the one before). The UI tests print the count and
   fail when more than half of the ease frames, plus 4, came late; a CI simulator is slower than
   a phone, so the limit is generous.
+- **Lag is checked in CI.** `SegmentQuery.mainThreadReads` counts every library read made on
+  the main thread. `MainThreadWorkTests.swift` fails when scrolling Mix (60 books), a shelf or
+  One book, opening the Saved tab, searching, or paging the reader reads on the main thread.
+  A UI test opens a large library (200 books with covers and pictures and a 1,500-paragraph
+  book, launch argument `-UITestLargeLibrary`) and scrolls Mix, One book, the Library, search
+  and Saved, while a watchdog (`App/MainThreadWatchdog.swift`, `-UITestWatchdog`, debug
+  builds only) records each time the main thread did not answer within 100 ms. The test
+  prints the stalls of each step and fails on a stall of 700 ms or more, or on more than 3 of
+  250 ms or more in one step. XCTest reads the screen between gestures on the same thread, so
+  these limits are loose.
 
 ### Text pipeline
 
@@ -665,7 +696,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 313 tests):
+`BookscrollTests` (XCTest, 320 tests):
 
 | Area | File |
 |---|---|
@@ -679,7 +710,7 @@ property is named `passagesOnly` because that is what it means.
 | Files picker, staging, Open in Bookscroll, import queue | `ImportTests.swift` |
 | Find Books (files in allowed folders and subfolders, iCloud files, library matches, remembered folders) and the feed's chosen books | `FindAndChooseTests.swift` |
 | Text anchors (same text, moved text, lost text, nearest of several), Replace File (place, marks, details, shelves), backup and restore (no copies on a second restore, missing books), matching rules, file errors | `ReadingStateTests.swift` |
-| Folder scan (subfolders, hidden files, iCloud placeholders), synced folder (each file once, kept across launches, stop, missing folder), quiet duplicates, folder import | `FolderSyncTests.swift` |
+| Folder scan (subfolders, hidden files, iCloud placeholders), synced folder (each file once, kept across launches, stop, missing folder), quiet duplicates, folder import, a background scan that queues only new files | `FolderSyncTests.swift` |
 | Storage totals, write-ahead log, per-book shares that add up to the total, order, missing files | `StorageTests.swift` |
 | Plain text (hard wraps, chapter headings, Gutenberg frame, encodings), Markdown, HTML, RTF by magic bytes, pasted text and its queue job | `TextFormatTests.swift` |
 | Reader window and paging, bookmarks and their colours, likes becoming bookmarks, deletion, position saving, reading counted once | `AppFlowTests.swift` |
@@ -691,8 +722,9 @@ property is named `passagesOnly` because that is what it means.
 | FTS5 search index, contentless and with text: query escaping, add/search/remove, backup exclusion, backfill, result lines made from the book's text | `SearchIndexTests.swift` |
 | Compaction: a deleted book's space given back at the next launch and then at once, kept books byte for byte the same | `LibraryCompactorTests.swift` |
 | Reader text: headings, paragraphs and pictures in order, places mapped both ways, a selection across paragraphs as one book range | `ReaderDocumentTests.swift` |
-| Text stored once: an import keeps the text once (compressed) and every post reads byte for byte the same, parts cut at paragraph starts with ranges across them, a post that cannot be rebuilt keeps its text, older books converted byte for byte, an older book that does not match kept as it was, folders of gone books removed only when old, deletion removes the text | `TextStorageTests.swift` |
+| Text stored once: an import keeps the text once (compressed) and every post reads byte for byte the same, parts cut at paragraph starts with ranges across them, a post that cannot be rebuilt keeps its text, older books converted byte for byte, an older book that does not match kept as it was, folders of gone books removed only when old, deletion removes the text, a conversion cut short goes on at the next run | `TextStorageTests.swift` |
 | One book mode reads ahead: the next posts read in the background and served from memory byte for byte, the next batch when few are left, other books and modes read from the library, the same feed with and without reading ahead | `SegmentPrefetcherTests.swift` |
+| No main-thread reads: Mix with 60 books, a shelf and One book scroll from memory (the same feed as without reading ahead), Saved, highlights and search read in the background with the same results, the reader opens and pages in the background without gaps | `MainThreadWorkTests.swift` |
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |
@@ -700,7 +732,7 @@ property is named `passagesOnly` because that is what it means.
 | Reading list: sets read in order, finished books and done sets skipped, scrolling past a book's last post finishes it, set order and one set per book, statuses, backups | `ReadingListTests.swift` |
 | Library sort and filter, title and author filing, finished books and Mix, language detection, cover storage and cache, EPUB covers (declared or from the cover page) and PDF covers, file facts, edit details, avatar photos, shelves and the shelf feed | `LibraryTests.swift` |
 
-`BookscrollUITests` (XCUITest, 29 tests) drive the app on a simulator with a seeded in-memory
+`BookscrollUITests` (XCUITest, 30 tests) drive the app on a simulator with a seeded in-memory
 library:
 
 - Empty library, Files picker, Find Books (its folder picker, from the + menu and the empty Library), bookmark, bookmark colours in Saved, Saved tab, read in context, Continue in feed,
@@ -732,6 +764,7 @@ library:
 - `performAccessibilityAudit()` on the feed, library, Shelves, Saved, Settings, Storage, Synced folder, Back Up and Restore, and reader screens in the
   Light, Night and Sepia themes, and in Compact density with focus mode and the serif font.
 - The largest accessibility text size.
+- A large library scrolls without main-thread stalls in Mix, One book, the Library, search and Saved (see Feed performance).
 
 ## Verification status
 
