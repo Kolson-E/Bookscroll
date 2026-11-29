@@ -113,14 +113,20 @@ final class ReadingStats {
         days[index].speedSeconds += seconds
         days[index].speedCharacters += timed
         days[index].skimmedCharacters += characters - read
+        // Written when the feed stops moving (`saveIfNeeded`) or on pause, never during a
+        // swipe.
         unsavedSteps += 1
-        if unsavedSteps >= 20 { save() }
     }
 
     /// The reader stopped (app in the background, another tab). The next step adds no time.
     func pause() {
         lastStep = nil
         save()
+    }
+
+    /// Writes the file when steps were recorded since the last write.
+    func saveIfNeeded() {
+        if unsavedSteps > 0 { save() }
     }
 
     func save() {

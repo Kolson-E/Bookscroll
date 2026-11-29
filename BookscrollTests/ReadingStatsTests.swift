@@ -139,7 +139,7 @@ final class ReadingStatsTests: XCTestCase {
         stats.record(characters: 500, at: date(days: -1))
         stats.record(characters: 700, at: date())
         stats.record(characters: 300, at: date(seconds: 45))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "Saved every 20 steps or on pause")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "Saved when the feed settles or on pause")
         stats.pause()
 
         let loaded = makeStats(fileURL: url)

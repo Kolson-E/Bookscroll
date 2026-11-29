@@ -295,6 +295,9 @@ final class AppModel {
         }
         // Scrolling past a book's last post finishes it; in the reading list, the next set
         // starts when every book of the set is finished.
+        feed.onSettled = { [weak self] in
+            self?.feedSettled()
+        }
         feed.onReachedEnd = { [weak self] ids in
             for id in ids { self?.setFinished(true, bookID: id) }
         }
@@ -589,10 +592,22 @@ final class AppModel {
 
     /// The feed moved past `reads` characters per book, of which `readCharacters` were read
     /// (not skimmed).
+    /// The book read most in the last move, for the Live Activity when the feed settles.
+    @ObservationIgnored private var activityBookID: UUID?
+
     private func didRead(_ reads: [UUID: Int], readCharacters: Int) {
         stats.record(characters: reads.values.reduce(0, +), readCharacters: readCharacters)
-        guard let bookID = reads.max(by: { ($0.value, $0.key.uuidString) < ($1.value, $1.key.uuidString) })?.key,
-              let book = store.book(id: bookID) else { return }
+        if let bookID = reads.max(by: { ($0.value, $0.key.uuidString) < ($1.value, $1.key.uuidString) })?.key {
+            activityBookID = bookID
+        }
+    }
+
+    /// The feed stopped moving after the place moved: the place is saved (`FeedViewModel`);
+    /// the stats file and the Live Activity are brought up to date here, not during a swipe.
+    private func feedSettled() {
+        stats.saveIfNeeded()
+        guard let bookID = activityBookID, let book = store.book(id: bookID) else { return }
+        activityBookID = nil
         readingActivity.reading(
             ReadingActivityAttributes(bookID: book.id, title: book.title, author: book.author),
             state: activityState(for: book)
@@ -617,6 +632,7 @@ final class AppModel {
     /// The app left the front: save and stop counting time. In the background, also show the
     /// Live Activity as paused and bring the widgets and Spotlight up to date.
     func sceneDidLeaveForeground(toBackground: Bool) {
+        feed.settleNow()
         store.save()
         stats.pause()
         guard toBackground else { return }

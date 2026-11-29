@@ -589,6 +589,10 @@ The search screen comes in a later phase; this part is the engine.
     page of 30 posts is made at once.
   - Pull to refresh, another shelf or a new set of books keeps the posts already in memory and
     reads only the books whose place moved; a change of post style reads them again.
+- **Nothing is saved during a swipe.** The reading place is saved, the stats file written and
+  the Live Activity updated 1.5 s after the feed stops moving (and when the app leaves the
+  front), never while a post moves. Before, the first swipe after a pause of 5 s or more saved
+  the library mid-swipe, so it stuttered.
 - **Covers and pictures decode in the background.** Avatars are downsampled to 200 px off the
   main thread and kept in a 60 MB cache; the Library reads ahead the covers of its first 40
   rows, and the feed reads ahead the covers and pictures of each new page. A picture's place

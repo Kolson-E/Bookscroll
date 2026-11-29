@@ -32,6 +32,15 @@ final class FeedViewModel {
     @ObservationIgnored var now: () -> TimeInterval = { CACurrentMediaTime() }
     /// Called with the books whose last post the reader scrolled past.
     @ObservationIgnored var onReachedEnd: (([UUID]) -> Void)?
+    /// Called once the feed has stood still for `settleDelay` after the reading place moved:
+    /// the place is saved then (and the app saves its stats and updates the Live Activity),
+    /// never in the middle of a swipe. A save during a swipe made the next post stutter after
+    /// a pause on a post.
+    @ObservationIgnored var onSettled: (() -> Void)?
+    static let settleDelay: TimeInterval = 1.5
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    /// When the feed last moved (`now` clock).
+    @ObservationIgnored private var lastMotion: TimeInterval = 0
     /// Top visible post, bound to the scroll view.
     var scrolledID: String?
     /// Settings › "Scroll back through the book": One book mode loads earlier posts back to the
@@ -117,7 +126,7 @@ final class FeedViewModel {
             }
         }
         if !read.isEmpty { onRead?(read, readCharacters) }
-        if !updates.isEmpty { store.saveIfDue() }
+        if !updates.isEmpty { scheduleSettle() }
         let completed = engine.takeCompletedBooks()
         if !completed.isEmpty { onReachedEnd?(completed) }
         if let index = engine.index(ofPost: id), index >= engine.posts.count - 12 {
@@ -134,7 +143,40 @@ final class FeedViewModel {
 
     /// The feed's scroll position changed.
     func feedScrolled(to offset: CGFloat) {
-        exposure.scrolled(to: offset, at: now())
+        let time = now()
+        lastMotion = time
+        exposure.scrolled(to: offset, at: time)
+    }
+
+    /// Saves the place once the feed stands still (see `onSettled`). One waiting task at a
+    /// time; it waits again while the feed keeps moving.
+    private func scheduleSettle() {
+        lastMotion = max(lastMotion, now())
+        guard settleTask == nil else { return }
+        settleTask = Task { @MainActor [weak self] in
+            // At most a minute of waiting: a feed that never stops still saves.
+            var waits = 0
+            while let self, waits < 40 {
+                let still = self.now() - self.lastMotion
+                if still >= Self.settleDelay { break }
+                waits += 1
+                try? await Task.sleep(for: .seconds(Self.settleDelay - still))
+                if Task.isCancelled { return }
+            }
+            guard let self else { return }
+            self.settleTask = nil
+            self.store.save()
+            self.onSettled?()
+        }
+    }
+
+    /// Runs the pending save now (the app is leaving the front, tests).
+    func settleNow() {
+        guard let task = settleTask else { return }
+        task.cancel()
+        settleTask = nil
+        store.save()
+        onSettled?()
     }
 
     /// Of the text from `start` to `end` that the feed just moved past in one book, the
