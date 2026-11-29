@@ -247,7 +247,7 @@ On a post:
 
 | Action | Result |
 |---|---|
-| Tap | **Read in context**: the book around the post, the post highlighted. Select text there for **Highlight** (or **Remove highlight**), **Look Up** (system dictionary), Copy or Translate. |
+| Tap | **Read in context**: the book around the post, the post highlighted. Select text there for **Highlight** (or **Remove highlight**), **Look Up** (system dictionary), Copy or Translate. A selection can run across paragraphs, headings and pictures; Highlight marks all of its words. |
 | Double tap | Bookmark, with no highlight, and open the colour bubble (it never removes a bookmark). Can be turned off in Settings. |
 | Touch and hold | **Context peek**: two paragraphs before and after the post. Menu: Bookmark, Highlight, Copy with citation, Look up a word, Read in context, Continue from here. |
 | **Bookmark** (top right) | On a post with no bookmark: bookmark it with no highlight, and a small bubble opens beside it. On a bookmarked post: open the bubble. The bubble has No highlight, Yellow, Red, Blue and Remove bookmark; it closes after 5 seconds, when you pick, or when you tap outside it (that tap does nothing else). A coloured bookmark puts that colour behind the post's text, in the feed, the peek and the reader. Touch and hold a post for the same choices under **Bookmark colour**. |
@@ -325,8 +325,16 @@ shown only at 50% confidence or more).
 
 **Highlights** are marks like bookmarks: a book and a character range. Highlights that overlap
 or touch merge into one. They show on a marker colour in the feed and the reader (text on it
-keeps at least 7:1 contrast). VoiceOver users highlight a whole paragraph with the
-"Highlight paragraph" action in the reader, or a whole post with the "Highlight" action.
+keeps at least 7:1 contrast). VoiceOver users highlight the post the reader opened on with the
+"Highlight selected post" action in the reader, or a whole post with the "Highlight" action in
+the feed.
+
+The reader is one text view (TextKit 2) holding all loaded paragraphs, their chapter headings
+and pictures (`Reader/ReaderDocument.swift`, `Reader/ReaderTextView.swift`). TextKit 2 lays out
+only the lines on screen, so the loaded text can be long. More paragraphs load near either end;
+the paragraph at the top of the screen stays in place while they load. A map between places in
+the text and places in the book turns a selection into one book range, however many paragraphs
+it crosses.
 
 ## Appearance
 
@@ -642,7 +650,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 307 tests):
+`BookscrollTests` (XCTest, 310 tests):
 
 | Area | File |
 |---|---|
@@ -667,6 +675,7 @@ property is named `passagesOnly` because that is what it means.
 | Schema V1–V3, unversioned V1 store, V1 and V2 migrations with backfill, privacy manifest, save throttle | `FoundationTests.swift` |
 | FTS5 search index, contentless and with text: query escaping, add/search/remove, backup exclusion, backfill, result lines made from the book's text | `SearchIndexTests.swift` |
 | Compaction: a deleted book's space given back at the next launch and then at once, kept books byte for byte the same | `LibraryCompactorTests.swift` |
+| Reader text: headings, paragraphs and pictures in order, places mapped both ways, a selection across paragraphs as one book range | `ReaderDocumentTests.swift` |
 | Text stored once: an import keeps the text once (compressed) and every post reads byte for byte the same, parts cut at paragraph starts with ranges across them, a post that cannot be rebuilt keeps its text, older books converted byte for byte, an older book that does not match kept as it was, folders of gone books removed only when old, deletion removes the text | `TextStorageTests.swift` |
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |

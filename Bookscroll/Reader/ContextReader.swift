@@ -1,7 +1,8 @@
 import Observation
 import SwiftUI
 
-/// Continuous reader around a post: paragraphs in book layout, loaded in both directions.
+/// Continuous reader around a post: paragraphs in book layout, loaded in both directions, shown
+/// as one text (`ReaderTextView`) so a selection can run across paragraphs.
 @MainActor
 @Observable
 final class ContextReaderModel {
@@ -72,8 +73,8 @@ final class ContextReaderModel {
 struct ContextReaderView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var model: ContextReaderModel
-    @State private var ready = false
     @State private var showsJump = false
 
     init(model: ContextReaderModel) {
@@ -82,53 +83,8 @@ struct ContextReaderView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(Array(model.paragraphs.enumerated()), id: \.element.index) { position, paragraph in
-                            VStack(alignment: .leading, spacing: 8) {
-                                if let heading = model.chapterHeading(before: position) {
-                                    Text(heading)
-                                        .font(AppSettings.shared.postTypeface.font(.title3, bold: true))
-                                        .foregroundStyle(Theme.primaryText)
-                                        .padding(.top, 12)
-                                        .accessibilityAddTraits(.isHeader)
-                                }
-                                ReaderParagraph(
-                                    paragraph: paragraph,
-                                    highlight: model.highlight,
-                                    isHighlighted: model.isHighlighted(paragraph),
-                                    marks: app.marks.highlightRanges(bookID: model.book.id, start: paragraph.charStart, end: paragraph.textEnd),
-                                    bookmarkMarks: app.marks.bookmarkHighlights(bookID: model.book.id, start: paragraph.charStart, end: paragraph.textEnd),
-                                    onHighlight: { range in
-                                        _ = app.marks.addHighlight(bookID: model.book.id, start: paragraph.charStart + range.location, end: paragraph.charStart + NSMaxRange(range))
-                                    },
-                                    onRemoveHighlight: { range in
-                                        app.marks.removeHighlights(bookID: model.book.id, start: paragraph.charStart + range.location, end: paragraph.charStart + NSMaxRange(range))
-                                    }
-                                )
-                                let images = BookImageCache.shared.images(bookID: model.book.id, start: paragraph.charStart, end: paragraph.charEnd)
-                                if !images.isEmpty {
-                                    PostImages(bookID: model.book.id, images: images)
-                                        .padding(.top, 4)
-                                }
-                            }
-                            .id(paragraph.index)
-                            .onAppear { paragraphAppeared(paragraph, proxy: proxy) }
-                        }
-                    }
-                    .scrollTargetLayout()
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                }
-                .scrollPosition(id: $model.topVisibleIndex)
-                .onAppear {
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(model.anchorIndex, anchor: .center)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { ready = true }
-                    }
-                }
-            }
+            // One text view for all loaded paragraphs (see `ReaderTextView`).
+            ReaderTextView(model: model, marks: app.marks, marksVersion: app.marks.version, dynamicTypeSize: dynamicTypeSize)
             .background(Theme.background)
             .navigationTitle(model.book.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -169,103 +125,4 @@ struct ContextReaderView: View {
         }
         .tint(Theme.accent)
     }
-
-    private func paragraphAppeared(_ paragraph: SegmentRecord, proxy: ScrollViewProxy) {
-        guard ready else { return }
-        if paragraph.index == model.paragraphs.first?.index, model.canLoadEarlier {
-            let previousFirst = paragraph.index
-            model.loadEarlier()
-            DispatchQueue.main.async {
-                proxy.scrollTo(previousFirst, anchor: .top)
-            }
-        } else if paragraph.index == model.paragraphs.last?.index, model.canLoadLater {
-            model.loadLater()
-        }
-    }
-}
-
-@MainActor
-private struct ReaderParagraph: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let paragraph: SegmentRecord
-    let highlight: Range<Int>
-    let isHighlighted: Bool
-    /// The reader's highlights in this paragraph (UTF-16 ranges of its text).
-    let marks: [NSRange]
-    /// Coloured bookmarks in this paragraph (UTF-16 ranges of its text).
-    var bookmarkMarks: [MarkerRange] = []
-    let onHighlight: (NSRange) -> Void
-    let onRemoveHighlight: (NSRange) -> Void
-
-    private var wholeParagraph: NSRange { NSRange(location: 0, length: (paragraph.text as NSString).length) }
-
-    /// The post covers the whole paragraph (always true in Paragraphs style).
-    private var coversParagraph: Bool {
-        let length = (paragraph.text as NSString).length
-        return highlight.lowerBound <= paragraph.charStart && highlight.upperBound >= paragraph.charStart + length
-    }
-
-    var body: some View {
-        let font = SelectableText.postFont(dynamicTypeSize: dynamicTypeSize)
-        return SelectableText(
-            text: paragraph.text,
-            font: font,
-            color: UIColor(Theme.primaryText),
-            lineSpacing: SelectableText.postLineSpacing(for: font),
-            highlight: partialHighlight,
-            highlightColor: UIColor(Theme.highlight),
-            tints: bookmarkMarks.compactMap { marker in
-                Theme.bookmarkHighlight(marker.color).map { (range: marker.range, color: UIColor($0)) }
-            },
-            marks: marks,
-            markColor: UIColor(Theme.marker),
-            onHighlight: onHighlight,
-            onRemoveHighlight: onRemoveHighlight
-        )
-            .id(dynamicTypeSize)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, isHighlighted ? 12 : 0)
-            .padding(.trailing, isHighlighted && coversParagraph ? 8 : 0)
-            .padding(.vertical, isHighlighted && coversParagraph ? 6 : 0)
-            // A whole highlighted paragraph gets one solid block; part of a paragraph is
-            // highlighted inside the text.
-            .background(alignment: .leading) {
-                if isHighlighted && coversParagraph {
-                    Theme.highlight
-                }
-            }
-            .overlay(alignment: .leading) {
-                if isHighlighted {
-                    Rectangle()
-                        .fill(Theme.accent)
-                        .frame(width: 3)
-                        .accessibilityHidden(true)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityText)
-            // VoiceOver cannot select inside the paragraph, so it highlights the whole paragraph.
-            .accessibilityAction(named: marks.isEmpty ? "Highlight paragraph" : "Remove highlight") {
-                if marks.isEmpty { onHighlight(wholeParagraph) } else { onRemoveHighlight(wholeParagraph) }
-            }
-    }
-
-    private var accessibilityText: String {
-        var parts: [String] = []
-        if isHighlighted { parts.append("Selected post.") }
-        if !marks.isEmpty { parts.append(marks.count == 1 ? "Contains a highlight." : "Contains \(marks.count) highlights.") }
-        parts.append(paragraph.text)
-        return parts.joined(separator: " ")
-    }
-
-    /// The highlighted part of the paragraph, relative to its text; nil when none or all of it.
-    private var partialHighlight: NSRange? {
-        guard isHighlighted, !coversParagraph else { return nil }
-        let length = (paragraph.text as NSString).length
-        let lower = max(highlight.lowerBound, paragraph.charStart) - paragraph.charStart
-        let upper = min(highlight.upperBound, paragraph.charStart + length) - paragraph.charStart
-        guard lower < upper else { return nil }
-        return NSRange(location: lower, length: upper - lower)
-    }
-
 }
