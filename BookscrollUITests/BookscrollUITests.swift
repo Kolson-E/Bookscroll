@@ -559,6 +559,9 @@ final class BookscrollUITests: XCTestCase {
             close.tap()
             waitUntilGone(viewer)
             XCTAssertTrue(firstPost(app).waitForExistence(timeout: 5))
+            // The bars are still away, as they were; scrolling up brings them back.
+            drag(app, by: -160)
+            assertTabBar(app, hidden: false, "Round \(round): after the picture, scrolling up shows the tab bar")
             openTab(app, "Library")
             XCTAssertTrue(app.navigationBars["Library"].exists, "Round \(round): the Library tab opens after the picture")
             openTab(app, "Saved")
