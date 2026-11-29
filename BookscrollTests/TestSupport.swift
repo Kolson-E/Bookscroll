@@ -127,7 +127,7 @@ func assertTiles(_ segments: [SegmentDraft], text: String, file: StaticString = 
             XCTAssertEqual(segments[i - 1].charEnd, segment.charStart, "Gap or overlap before segment \(i)", file: file, line: line)
         }
         let slice = TextUtils.substring(nsText, from: segment.charStart, to: segment.charEnd)
-        XCTAssertEqual(segment.text, slice.trimmingCharacters(in: .whitespacesAndNewlines), "Segment \(i) text differs from its range", file: file, line: line)
+        XCTAssertEqual(segment.text, BookTextStore.postText(style: segment.style, range: slice), "Segment \(i) text differs from its range", file: file, line: line)
         rebuilt += slice
     }
     XCTAssertEqual(rebuilt, text, "Segments do not rebuild the text", file: file, line: line)
