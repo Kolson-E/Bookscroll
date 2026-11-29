@@ -117,12 +117,25 @@ final class SegmentPrefetcher: SegmentSource {
             self.style = style
             return
         }
-        clear()
+        // A mixed feed again in the same style (pull to refresh, another shelf): the posts in
+        // memory stay, and only books without their next posts there are read again.
+        if !isMixed || self.style != style { clear() }
         isMixed = true
         self.style = style
-        candidates = Set(Self.feedBooks(of: mode, in: books, now: now).map(\.id))
+        let feedBooks = Self.feedBooks(of: mode, in: books, now: now)
+        candidates = Set(feedBooks.map(\.id))
         plan = Self.mixPlan(books: candidates.count)
-        warm(books.filter { candidates.contains($0.id) }, style: style)
+        lanes = lanes.filter { candidates.contains($0.key.bookID) }
+        warm(feedBooks.filter { !isWarm($0, style: style) }, style: style)
+    }
+
+    /// The book's place and the `plan.refillBelow` posts from it are in memory.
+    private func isWarm(_ book: FeedBook, style: PostStyle) -> Bool {
+        let bookStyle = book.effectiveStyle(style)
+        guard let lane = lanes[Key(bookID: book.id, ordinal: book.ordinal, style: bookStyle)],
+              let start = lane.starts[book.positionOffset] else { return false }
+        let end = min(start + plan.refillBelow, book.segmentCount(bookStyle))
+        return (max(0, start - 1)..<end).allSatisfy { lane.records[$0] != nil }
     }
 
     /// The library changed (a mixed feed): keeps the books still in it and reads the first

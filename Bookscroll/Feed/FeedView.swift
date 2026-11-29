@@ -347,6 +347,9 @@ struct FeedView: View {
             Toggle(isOn: Bindable(AppSettings.shared).focusMode) {
                 Label("Focus mode", systemImage: "text.justify.left")
             }
+            Toggle(isOn: Bindable(AppSettings.shared).showsTitleAndAuthor) {
+                Label("Show Title and Author", systemImage: "person.text.rectangle")
+            }
         } label: {
             Image(systemName: selectedStyle == .paragraph ? "text.alignleft" : "rectangle.split.1x2")
         }

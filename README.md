@@ -246,7 +246,7 @@ and a word count. **Add** queues it like a file import.
 
 | Tab | What it does |
 |---|---|
-| Feed | The timeline. Toolbar left: **Mix all books**, **Choose books…** (tick any set of books: two or more are mixed, one is read straight through; **Select All** and **Save as Shelf** are in the sheet; the menu then shows **Chosen books (n)…**), a **Shelf**, or **One book**. Toolbar right: **Jump to** (One book mode), then **Paragraphs** or **Passages** and **Focus mode**. Pull to refresh reshuffles the mix. |
+| Feed | The timeline. Toolbar left: **Mix all books**, **Choose books…** (tick any set of books: two or more are mixed, one is read straight through; **Select All** and **Save as Shelf** are in the sheet; the menu then shows **Chosen books (n)…**), a **Shelf**, or **One book**. Toolbar right: **Jump to** (One book mode), then **Paragraphs** or **Passages**, **Focus mode** and **Show Title and Author**. Pull to refresh reshuffles the mix. |
 | Library | Import, see cover, title, author, format, progress and Mix status, swipe to delete. **Sort and filter** (toolbar left): sort by recently read, recently added, title, author or progress; show all books, reading, not started, finished or hidden from Mix; EPUB, PDF or text formats only. **Reading Stats** (toolbar left): reading time today and this week, words today, streak, a chart of the last 14 days, speed, total time, books finished this year, and the time left in each book you are reading. **Paste Text** (toolbar right) adds text as a book. Touch and hold a book for **Jump to…**, **Mark as Finished**, **Edit Details…** (with **Replace File…**: a new version of the book takes over its place, marks, details and shelves; where the text changed they go to the nearest matching words), **Hide from Mix**, **Snooze**, and **How often** (less, normal, more). **Search** finds books by title or author and paragraphs by their words (all words must match; the last word can be the start of a word). A paragraph opens the reader there. |
 | Shelves | Your own groups of books (a book can be on more than one shelf). **New Shelf**, rename, reorder, delete (the books stay in the library). In a shelf: **Add or Remove Books…**, reorder, swipe to remove, and **Read as Feed**: a Mix of only the shelf's books. In the Library, touch and hold a book for **Add to Shelf**. |
 | Saved | **Bookmarks** (your saved places, as a feed) and **Highlights**, newest first. Under Bookmarks, colour chips (All, No highlight, Yellow, Red, Blue, each with its count) show only the bookmarks of one colour. A highlight shows the exact text; tap it to read around it. Touch and hold for Copy with citation, Share as image, Remove highlight. |
@@ -383,6 +383,7 @@ and accents 4.5:1, icons 3:1, primary text on highlights 7:1) is moved just far 
 | Post text size | 16.5 pt (10–40, steps of 0.5). Read in context and Look Up use the same font and size as the feed. |
 | Maximum words per post | Auto, No limit (whole paragraphs), 60, 80, 120, 200 |
 | Focus mode | Off. On: posts show only their text. |
+| Show title and author | On. Off: posts keep the avatar, the chapter line and the buttons, without the book's title and author above the text (long titles no longer fill the page). The chapter line then shows the percent when a book has no chapters, so the text never runs under the buttons. |
 | Double-tap to bookmark | On |
 | Scroll back through the book | Off: in One book mode, scrolling up past the first post loads earlier posts, a page at a time, back to the start of its chapter. On: back to the start of the book. Your place stays at the furthest post you read, so the feed still opens there and reading time is not counted again. |
 
@@ -586,6 +587,8 @@ The search screen comes in a later phase; this part is the engine.
     opens (up to 800 books), then the next posts of each book when it runs low. With few books
     each book holds more (4 posts each with many books, 12 with 6, 62 with one), because a
     page of 30 posts is made at once.
+  - Pull to refresh, another shelf or a new set of books keeps the posts already in memory and
+    reads only the books whose place moved; a change of post style reads them again.
 - **Covers and pictures decode in the background.** Avatars are downsampled to 200 px off the
   main thread and kept in a 60 MB cache; the Library reads ahead the covers of its first 40
   rows, and the feed reads ahead the covers and pictures of each new page. A picture's place
@@ -696,7 +699,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 320 tests):
+`BookscrollTests` (XCTest, 321 tests):
 
 | Area | File |
 |---|---|
@@ -724,7 +727,7 @@ property is named `passagesOnly` because that is what it means.
 | Reader text: headings, paragraphs and pictures in order, places mapped both ways, a selection across paragraphs as one book range | `ReaderDocumentTests.swift` |
 | Text stored once: an import keeps the text once (compressed) and every post reads byte for byte the same, parts cut at paragraph starts with ranges across them, a post that cannot be rebuilt keeps its text, older books converted byte for byte, an older book that does not match kept as it was, folders of gone books removed only when old, deletion removes the text, a conversion cut short goes on at the next run | `TextStorageTests.swift` |
 | One book mode reads ahead: the next posts read in the background and served from memory byte for byte, the next batch when few are left, other books and modes read from the library, the same feed with and without reading ahead | `SegmentPrefetcherTests.swift` |
-| No main-thread reads: Mix with 60 books, a shelf and One book scroll from memory (the same feed as without reading ahead), Saved, highlights and search read in the background with the same results, the reader opens and pages in the background without gaps | `MainThreadWorkTests.swift` |
+| No main-thread reads: Mix with 60 books, a shelf and One book scroll from memory, a rebuilt Mix reads nothing again (the same feed as without reading ahead), Saved, highlights and search read in the background with the same results, the reader opens and pages in the background without gaps | `MainThreadWorkTests.swift` |
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |

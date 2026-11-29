@@ -492,7 +492,7 @@ struct PostRow: View {
                     .padding(.trailing, focusMode ? 0 : Self.topTrailingInset)
                     .padding(.bottom, 2)
             }
-            if !focusMode {
+            if !focusMode && settings.showsTitleAndAuthor {
                 // Title and author share a line when they fit, otherwise they stack. Nothing is cut off.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -510,6 +510,16 @@ struct PostRow: View {
                         .font(smallFont)
                         .foregroundStyle(Theme.secondaryText)
                 }
+            } else if !focusMode {
+                // No title line: the chapter line comes first, clear of the buttons at the
+                // right. It always has text (the percent when there is no chapter), so the post
+                // text never runs under the buttons.
+                Text(post.progressLine.isEmpty ? post.fullProgressLine : post.progressLine)
+                    .font(smallFont)
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+                    .padding(.trailing, showsChapterStartLine ? 0 : Self.topTrailingInset)
+                    .frame(minHeight: 22, alignment: .center)
             }
             postText
                 .padding(.top, focusMode ? 0 : 4)

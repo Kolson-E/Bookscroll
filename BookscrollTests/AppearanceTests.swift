@@ -29,6 +29,7 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(settings.postTextSize, 16.5)
         XCTAssertEqual(settings.wordLimit, .auto)
         XCTAssertFalse(settings.focusMode)
+        XCTAssertTrue(settings.showsTitleAndAuthor, "Posts show the title and author by default")
         XCTAssertTrue(settings.doubleTapToBookmark)
     }
 
@@ -41,6 +42,7 @@ final class AppearanceTests: XCTestCase {
         settings.postTypeface = .serif
         settings.postTextSize = 18.5
         settings.focusMode = true
+        settings.showsTitleAndAuthor = false
         settings.doubleTapToBookmark = false
 
         let reloaded = AppSettings(defaults: defaults)
@@ -51,6 +53,7 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(reloaded.postTypeface, .serif)
         XCTAssertEqual(reloaded.postTextSize, 18.5)
         XCTAssertTrue(reloaded.focusMode)
+        XCTAssertFalse(reloaded.showsTitleAndAuthor)
         XCTAssertFalse(reloaded.doubleTapToBookmark)
     }
 

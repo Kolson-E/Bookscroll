@@ -66,6 +66,33 @@ final class MainThreadWorkTests: XCTestCase {
         XCTAssertEqual(engine.posts.map(\.id), plain.posts.map(\.id), "The same feed as without reading ahead")
     }
 
+    func testARebuiltMixKeepsWhatIsInMemory() async throws {
+        let container = try Fixtures.makeContainer()
+        _ = try writeBooks(30, paragraphs: 40, into: container)
+        let store = LibraryStore(context: container.mainContext)
+        let books = store.feedBooks()
+        let prefetcher = SegmentPrefetcher(store: store)
+        prefetcher.configure(mode: .mix, books: books, style: .paragraph)
+        try await waitUntil { !prefetcher.isLoading }
+        let kept = prefetcher.keptCount
+        XCTAssertGreaterThan(kept, 0)
+
+        // Pull to refresh: the same feed again.
+        prefetcher.configure(mode: .mix, books: books, style: .paragraph)
+        XCTAssertFalse(prefetcher.isLoading, "Nothing is read again")
+        XCTAssertEqual(prefetcher.keptCount, kept)
+
+        SegmentQuery.mainThreadReads = 0
+        let engine = FeedEngine(source: prefetcher, books: books, style: .paragraph, mode: .mix, seed: 5)
+        engine.loadMore()
+        XCTAssertLessThanOrEqual(SegmentQuery.mainThreadReads, 2, "The first page comes from memory")
+
+        // Another style reads everything again.
+        prefetcher.configure(mode: .mix, books: books, style: .passage)
+        XCTAssertTrue(prefetcher.isLoading)
+        try await waitUntil { !prefetcher.isLoading }
+    }
+
     func testShelfScrollsFromMemory() async throws {
         let container = try Fixtures.makeContainer()
         let ids = try writeBooks(12, paragraphs: 60, into: container)

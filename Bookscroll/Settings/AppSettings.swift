@@ -246,12 +246,13 @@ final class AppSettings {
         static let postTypeface = "postTypeface"
         static let postTextSize = "postTextSize"
         static let focusMode = "focusMode"
+        static let showsTitleAndAuthor = "showsTitleAndAuthor"
         /// Stored under its old name (double tap used to like).
         static let doubleTapToBookmark = "doubleTapToLike"
         static let wordLimit = "wordLimit"
         static let scrollBackInOneBook = "scrollBackInOneBook"
         static let liveActivity = "liveActivity"
-        static let all = [theme, themeBrightness, accent, density, postTypeface, postTextSize, focusMode, doubleTapToBookmark, wordLimit, liveActivity, scrollBackInOneBook]
+        static let all = [theme, themeBrightness, accent, density, postTypeface, postTextSize, focusMode, showsTitleAndAuthor, doubleTapToBookmark, wordLimit, liveActivity, scrollBackInOneBook]
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -266,6 +267,9 @@ final class AppSettings {
     var postTextSize: Double { didSet { defaults.set(postTextSize, forKey: Key.postTextSize) } }
     /// Posts show only their text: no title line, progress line or actions.
     var focusMode: Bool { didSet { defaults.set(focusMode, forKey: Key.focusMode) } }
+    /// Posts show the book's title and author above the text. Off: the avatar, the chapter
+    /// line and the buttons stay, so the feed keeps its look with less text.
+    var showsTitleAndAuthor: Bool { didSet { defaults.set(showsTitleAndAuthor, forKey: Key.showsTitleAndAuthor) } }
     var doubleTapToBookmark: Bool { didSet { defaults.set(doubleTapToBookmark, forKey: Key.doubleTapToBookmark) } }
     /// Maximum words per post. Auto (the default) fits 95% of each book's paragraphs.
     var wordLimit: WordLimit { didSet { defaults.set(wordLimit.storage, forKey: Key.wordLimit) } }
@@ -285,6 +289,7 @@ final class AppSettings {
             ? PostTextSize.standard
             : PostTextSize.clamped(defaults.double(forKey: Key.postTextSize))
         focusMode = Self.bool(defaults, Key.focusMode, default: false)
+        showsTitleAndAuthor = Self.bool(defaults, Key.showsTitleAndAuthor, default: true)
         doubleTapToBookmark = Self.bool(defaults, Key.doubleTapToBookmark, default: true)
         wordLimit = defaults.object(forKey: Key.wordLimit) == nil ? WordLimit.standard : WordLimit(storage: defaults.integer(forKey: Key.wordLimit))
         liveActivity = Self.bool(defaults, Key.liveActivity, default: true)
