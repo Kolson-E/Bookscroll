@@ -150,6 +150,8 @@ struct FeedBook: Equatable, Identifiable, Sendable {
     var feedWeight: Double
     /// Set when the reader marked the book as finished. Finished books leave Mix.
     var finishedAt: Date?
+    /// When the book's place last moved (orders the feed menu's books).
+    var lastReadAt: Date?
 
     init(
         id: UUID,
@@ -165,9 +167,11 @@ struct FeedBook: Equatable, Identifiable, Sendable {
         hiddenFromMix: Bool = false,
         snoozedUntil: Date? = nil,
         feedWeight: Double = 1,
-        finishedAt: Date? = nil
+        finishedAt: Date? = nil,
+        lastReadAt: Date? = nil
     ) {
         self.finishedAt = finishedAt
+        self.lastReadAt = lastReadAt
         self.autoWordLimit = autoWordLimit
         self.hiddenFromMix = hiddenFromMix
         self.snoozedUntil = snoozedUntil
@@ -198,7 +202,8 @@ struct FeedBook: Equatable, Identifiable, Sendable {
             hiddenFromMix: book.hiddenFromMix,
             snoozedUntil: book.snoozedUntil,
             feedWeight: book.feedWeight,
-            finishedAt: book.finishedAt
+            finishedAt: book.finishedAt,
+            lastReadAt: book.lastReadAt
         )
     }
 

@@ -8,6 +8,29 @@ enum FeedModeChoice {
     /// The id of the chosen books in shelf mode. It is no real shelf's id.
     static let chosenBooksID = UUID(uuidString: "00000000-0000-0000-0000-0000B00C5E1F")!
 
+    /// A library larger than this lists only some books under One book in the feed menu: a
+    /// menu of every book takes about a second to open with 200 books.
+    static let oneBookMenuLimit = 10
+
+    /// The books listed under One book: every book in a small library; otherwise the current
+    /// book, the books read most recently (half the list), then the newest. The rest are
+    /// under "All Books…". `books` is in library order (newest first).
+    static func oneBookChoices(_ books: [FeedBook], current: UUID?) -> [FeedBook] {
+        let limit = oneBookMenuLimit
+        guard books.count > limit + 2 else { return books }
+        var chosen: [FeedBook] = []
+        var ids: Set<UUID> = []
+        func add(_ book: FeedBook) {
+            guard chosen.count < limit, ids.insert(book.id).inserted else { return }
+            chosen.append(book)
+        }
+        if let current, let book = books.first(where: { $0.id == current }) { add(book) }
+        let recent = books.filter { $0.lastReadAt != nil }.sorted { $0.lastReadAt! > $1.lastReadAt! }
+        for book in recent.prefix(limit / 2) { add(book) }
+        for book in books { add(book) }
+        return chosen
+    }
+
     static func resolve(
         modeRaw: String,
         singleBookID: String,

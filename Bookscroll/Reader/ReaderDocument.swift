@@ -91,8 +91,11 @@ struct ReaderDocument {
     static func pictureSize(_ entry: BookImageEntry, width page: CGFloat) -> CGSize {
         let page = max(1, page)
         let width = entry.width > 0 ? min(page, CGFloat(entry.width)) : page
-        let height = min(width * entry.aspectRatio, page * 1.5)
-        return CGSize(width: max(1, (height / max(entry.aspectRatio, 0.01)).rounded()), height: max(1, height.rounded()))
+        let natural = width * entry.aspectRatio
+        let height = min(natural, page * 1.5)
+        // Narrower by the same share as it is shorter, so the shape stays the picture's.
+        let shown = natural > 0 ? width * height / natural : width
+        return CGSize(width: max(1, shown.rounded()), height: max(1, height.rounded()))
     }
 
     // MARK: Map

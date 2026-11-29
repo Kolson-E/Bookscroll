@@ -32,7 +32,7 @@ Each rule the code depends on, and how it is checked.
 | 22 | Resolved EPUB paths have no `.`, `..` or empty parts and are stable | `EPUBPath` | Property | Holds |
 | 23 | The decoration rule is symmetric, keeps both-sides-≥24, keeps a kept picture at any larger whole scale | `BookImageStore.isDecoration` | Z3, Exhaustive (≤ 400 × 400) | Proved |
 | 24 | `data:` pictures give back their bytes (also line-wrapped base64) | `EPUBBookParser.dataURIBytes` | Property | Holds |
-| 25 | A reader picture is never wider than the page or its own size, never taller than 1.5 page widths, never empty | `ReaderDocument.pictureSize` | Property | **Counterexample found, fixed**: a 24 × 2000 picture was 0 pt wide |
+| 25 | A reader picture is never wider than the page or its own size, never taller than 1.5 page widths, never empty | `ReaderDocument.pictureSize` | Property | **Two counterexamples found, fixed**: a 24 × 2000 picture was 0 pt wide; a 4000 × 24 picture was drawn out of shape |
 | 26 | `singleLine` is idempotent and keeps the words; `percent` is in 0…100 and monotone | `TextUtils` | Property | Holds |
 | 27 | The HTML reader never fails on broken markup and keeps the words of escaped text | `HTMLTextExtractor` | Property | Holds |
 

@@ -258,10 +258,17 @@ struct FeedView: View {
                 }
             }
             Section("One book") {
-                ForEach(app.feed.books) { book in
+                let choices = FeedModeChoice.oneBookChoices(app.feed.books, current: singleModeBookID)
+                ForEach(choices) { book in
                     let tag = book.id.uuidString
                     MenuChoice(title: book.title, isSelected: selection.wrappedValue == tag) {
                         selection.wrappedValue = tag
+                    }
+                }
+                if choices.count < app.feed.books.count {
+                    // Choose Books with one book reads it in One book mode.
+                    MenuChoice(title: String(localized: "All Books\u{2026}"), symbol: "books.vertical", isSelected: false) {
+                        isChoosingBooks = true
                     }
                 }
             }

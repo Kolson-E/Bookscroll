@@ -112,4 +112,21 @@ final class FindAndChooseTests: XCTestCase {
         XCTAssertEqual(FeedModeChoice.bookIDs(from: FeedModeChoice.storage([b, a])), [b, a])
         XCTAssertEqual(FeedModeChoice.bookIDs(from: ""), [])
     }
+
+    /// A large library lists ten books under One book (opening a menu of 200 books took a
+    /// second): the current book, the five read most recently, then the newest.
+    func testTheFeedMenuListsSomeBooksOfALargeLibrary() {
+        let segmented = Segmenter.segment(Fixtures.paragraphs(count: 3))
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let books: [FeedBook] = (0..<30).map { n in
+            var book = Fixtures.feedBook(id: UUID(), ordinal: n, title: "Book \(n)", segmented: segmented)
+            // Books 20 to 27 were read, 27 most recently.
+            if n >= 20 && n < 28 { book.lastReadAt = start.addingTimeInterval(Double(n)) }
+            return book
+        }
+        let choices = FeedModeChoice.oneBookChoices(books, current: books[25].id)
+        XCTAssertEqual(choices.map(\.ordinal), [25, 27, 26, 24, 23, 0, 1, 2, 3, 4])
+        XCTAssertEqual(FeedModeChoice.oneBookChoices(Array(books.prefix(12)), current: nil).count, 12, "A small library lists every book")
+        XCTAssertEqual(FeedModeChoice.oneBookChoices(books, current: nil).map(\.ordinal), [27, 26, 25, 24, 23, 0, 1, 2, 3, 4])
+    }
 }

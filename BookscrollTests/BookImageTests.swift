@@ -154,6 +154,8 @@ final class BookImageTests: XCTestCase {
         let thin = BookImageEntry(offset: 1, file: "2.png", width: 24, height: 2000, alt: "")
         XCTAssertEqual(ReaderDocument.pictureSize(thin, width: 350).height, 525, "A tall, thin picture is as tall as 1.5 page widths")
         XCTAssertGreaterThanOrEqual(ReaderDocument.pictureSize(thin, width: 350).width, 6, "and is not 0 points wide")
+        let strip = BookImageEntry(offset: 1, file: "3.png", width: 4000, height: 24, alt: "")
+        XCTAssertEqual(ReaderDocument.pictureSize(strip, width: 350), CGSize(width: 350, height: 2), "A very wide picture keeps its shape")
     }
 
     func testDataLinksGiveTheirBytes() {
