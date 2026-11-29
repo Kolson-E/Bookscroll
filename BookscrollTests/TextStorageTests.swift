@@ -87,7 +87,7 @@ final class TextStorageTests: XCTestCase {
         var posts: [TextStorage.Post] = segmented.paragraphs.map { ($0.style, $0.charStart, $0.charEnd, $0.text) }
         posts[3].text += " (edited)"
         let id = UUID()
-        XCTAssertFalse(TextStorage.storeOnce(text: segmented.normalizedText, paragraphStarts: posts.map(\.start), posts: posts, bookID: id))
+        XCTAssertFalse(TextStorage.storeOnce(text: segmented.normalizedText, paragraphStarts: posts.map { $0.start }, posts: posts, bookID: id))
         XCTAssertFalse(FileManager.default.fileExists(atPath: BookTextStore.folder(bookID: id).path), "Nothing left behind")
     }
 
