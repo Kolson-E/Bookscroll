@@ -567,6 +567,12 @@ The search screen comes in a later phase; this part is the engine.
   its text each time it appears.
 - **Measured ahead, in the background.** When the feed loads new posts, their line counts are
   computed off the main thread, so a row that comes on screen finds the answer ready.
+- **One book mode reads ahead.** `Feed/SegmentPrefetcher.swift` keeps the next 150–450
+  posts of the open book in memory. They are read in the background, in a model context of
+  their own, with their text already taken out of the compressed book text, so the feed takes
+  its next posts without a fetch on the main thread. One book mode also loads the next page
+  20 posts before the end (other modes: 8). Mix, shelves and the reading list read from the
+  library as before, so a large library costs no extra memory.
 - **Skim filter.** Each scroll frame updates only the posts on screen (usually two to four),
   so the filter's cost does not grow with the feed.
 - **Launch.** Before the first screen the app opens the library and the search index and
@@ -650,7 +656,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 310 tests):
+`BookscrollTests` (XCTest, 313 tests):
 
 | Area | File |
 |---|---|
@@ -677,6 +683,7 @@ property is named `passagesOnly` because that is what it means.
 | Compaction: a deleted book's space given back at the next launch and then at once, kept books byte for byte the same | `LibraryCompactorTests.swift` |
 | Reader text: headings, paragraphs and pictures in order, places mapped both ways, a selection across paragraphs as one book range | `ReaderDocumentTests.swift` |
 | Text stored once: an import keeps the text once (compressed) and every post reads byte for byte the same, parts cut at paragraph starts with ranges across them, a post that cannot be rebuilt keeps its text, older books converted byte for byte, an older book that does not match kept as it was, folders of gone books removed only when old, deletion removes the text | `TextStorageTests.swift` |
+| One book mode reads ahead: the next posts read in the background and served from memory byte for byte, the next batch when few are left, other books and modes read from the library, the same feed with and without reading ahead | `SegmentPrefetcherTests.swift` |
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |

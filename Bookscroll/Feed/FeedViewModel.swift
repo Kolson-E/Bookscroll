@@ -8,6 +8,8 @@ import UIKit
 @Observable
 final class FeedViewModel {
     private let store: LibraryStore
+    /// One book mode: the book's next posts, read ahead in the background.
+    @ObservationIgnored let prefetcher: SegmentPrefetcher
     @ObservationIgnored private var engine: FeedEngine?
     @ObservationIgnored private var configured = false
 
@@ -39,6 +41,8 @@ final class FeedViewModel {
     init(store: LibraryStore, defaults: UserDefaults = .standard) {
         self.store = store
         self.defaults = defaults
+        self.prefetcher = SegmentPrefetcher(store: store)
+        prefetcher.onPrefetched = { [weak self] batch in self?.prefetched(batch) }
     }
 
     var title: String {
@@ -76,7 +80,9 @@ final class FeedViewModel {
 
     func postAppeared(_ id: String) {
         guard let engine, let index = engine.index(ofPost: id) else { return }
-        if index >= engine.posts.count - 8 { loadMore() }
+        // One book mode reads its posts from memory, so it can load further ahead.
+        let margin = prefetcher.focusID == nil ? 8 : 20
+        if index >= engine.posts.count - margin { loadMore() }
         if index <= 2 { loadEarlier() }
     }
 
@@ -217,8 +223,13 @@ final class FeedViewModel {
         if case let .single(id) = mode, !books.contains(where: { $0.id == id }) {
             mode = .mix
         }
+        if case let .single(id) = mode {
+            prefetcher.focus(on: id)
+        } else {
+            prefetcher.focus(on: nil)
+        }
         let engine = FeedEngine(
-            source: store,
+            source: prefetcher,
             books: books,
             style: style,
             mode: mode,
@@ -253,9 +264,20 @@ final class FeedViewModel {
         guard width > 0, !new.isEmpty else { return }
         for post in new { preparedIDs.insert(post.id) }
         if preparedIDs.count > 5000 { preparedIDs = Set(new.map(\.id)) }
+        PostTextMeasure.prepare(new.map(\.segment.text), font: postFont(), width: width)
+    }
+
+    /// One book mode: counts the lines of the posts read ahead too, so their rows find the
+    /// answer when they come on screen.
+    private func prefetched(_ batch: [SegmentRecord]) {
+        let width = PostTextMeasure.lastWidth
+        guard width > 0, !batch.isEmpty, wordLimit == .off else { return }
+        PostTextMeasure.prepare(batch.map(\.text), font: postFont(), width: width)
+    }
+
+    private func postFont() -> UIFont {
         let settings = AppSettings.shared
         let dynamicTypeSize = DynamicTypeSize(UITraitCollection.current.preferredContentSizeCategory) ?? .large
-        let font = settings.postTypeface.uiFont(size: PostTextSize.points(settings.postTextSize, dynamicTypeSize: dynamicTypeSize))
-        PostTextMeasure.prepare(new.map(\.segment.text), font: font, width: width)
+        return settings.postTypeface.uiFont(size: PostTextSize.points(settings.postTextSize, dynamicTypeSize: dynamicTypeSize))
     }
 }
