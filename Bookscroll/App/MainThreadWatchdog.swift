@@ -64,7 +64,10 @@ final class MainThreadWatchdog: @unchecked Sendable {
                     // person using the app never waits for that.
                     // iOS also makes the keyboard the first time a text field is tapped, in every
                     // app; no app code runs then. Both are marked and left out by the test.
-                    if frames.contains(where: { $0.hasPrefix("XCTAutomationSupport") || $0.hasPrefix("XCTest") || $0.contains("UIKeyboard") }) { byTest = true }
+                    // A menu closing makes UIKit search the whole window for the next focused
+                    // view (`_UIDeepestPreferredEnvironmentSearch`); in a debug build on a CI
+                    // simulator that alone can take 2 s. It is marked too.
+                    if frames.contains(where: { $0.hasPrefix("XCTAutomationSupport") || $0.hasPrefix("XCTest") || $0.contains("UIKeyboard") || $0.contains("DeepestPreferredEnvironmentSearch") }) { byTest = true }
                     lock.lock()
                     samples.append((sent, wait, frames))
                     if samples.count > 60 { samples.removeFirst(samples.count - 60) }

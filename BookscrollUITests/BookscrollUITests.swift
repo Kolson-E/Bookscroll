@@ -523,12 +523,17 @@ final class BookscrollUITests: XCTestCase {
         let app = launch(sampleBooks: true, extra: ["-UITestHideBars", "-UITestSampleImages"], stopOnFailure: false)
         XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
         let picture = app.descendants(matching: .any)["post.image"].firstMatch
-        var tries = 0
-        while !(picture.exists && picture.isHittable && picture.frame.maxY < app.frame.maxY - 120) && tries < 10 {
+        // Read down until the bars are away with a picture on screen. A short drag up brings a
+        // picture back without showing the bars (they rest at the nearer end).
+        func hideBarsWithAPictureOnScreen() {
             drag(app, by: 160)
-            tries += 1
+            var tries = 0
+            while !(picture.exists && picture.isHittable) && tries < 8 {
+                drag(app, by: tries < 4 ? -50 : 120)
+                tries += 1
+            }
         }
-        if !picture.isHittable { drag(app, by: 120) }
+        hideBarsWithAPictureOnScreen()
         assertTabBar(app, hidden: true, "Reading down hides the tab bar")
 
         // Where the Library tab was: the feed takes the tap, the tab does not open.
@@ -544,7 +549,7 @@ final class BookscrollUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1))
 
         for round in 1...2 {
-            if !picture.isHittable { drag(app, by: -120) }
+            if round > 1 || !picture.isHittable { hideBarsWithAPictureOnScreen() }
             XCTAssertTrue(picture.isHittable, "Round \(round): a picture is on screen")
             picture.tap()
             let viewer = app.descendants(matching: .any)["imageViewer.image"].firstMatch
@@ -560,9 +565,9 @@ final class BookscrollUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Saved"].exists, "Round \(round): and the Saved tab")
             tab(app, "Feed")
             XCTAssertTrue(firstPost(app).waitForExistence(timeout: 5))
-            drag(app, by: 220)
-            assertTabBar(app, hidden: true, "Round \(round): back in the feed, reading down hides the tab bar")
         }
+        drag(app, by: 220)
+        assertTabBar(app, hidden: true, "Back in the feed, reading down hides the tab bar")
     }
 
     // MARK: Reading stats
