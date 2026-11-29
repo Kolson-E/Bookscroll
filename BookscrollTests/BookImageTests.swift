@@ -1,5 +1,7 @@
 import SwiftData
+import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import Bookscroll
 
@@ -119,20 +121,94 @@ final class BookImageTests: XCTestCase {
         let staging = BookImageStore.makeStagingFolder()
         defer { try? FileManager.default.removeItem(at: staging) }
 
-        let small = try XCTUnwrap(BookImageStore.prepare(Self.picture(width: 600, height: 400), name: "a", in: staging))
-        XCTAssertEqual(small.file.pathExtension, "jpeg", "A common format of normal size keeps its bytes")
-        XCTAssertEqual([small.width, small.height], [600, 400])
+        let photo = Self.picture(width: 3000, height: 1000)
+        let small = try XCTUnwrap(BookImageStore.prepare(photo, name: "a", in: staging))
+        XCTAssertEqual(small.file.pathExtension, "jpeg", "A common format up to 4096 px keeps its bytes")
+        XCTAssertEqual([small.width, small.height], [3000, 1000])
+        XCTAssertEqual(try Data(contentsOf: small.file), photo, "Byte for byte the original")
 
-        let large = try XCTUnwrap(BookImageStore.prepare(Self.picture(width: 3000, height: 1000), name: "b", in: staging))
-        XCTAssertEqual(large.width, 2048, "A large picture is scaled down")
-        XCTAssertEqual(Double(large.height), 683, accuracy: 1)
+        let large = try XCTUnwrap(BookImageStore.prepare(Self.picture(width: 5000, height: 1000), name: "b", in: staging))
+        XCTAssertEqual(large.width, BookImageStore.maximumPixelSize, "Only a picture over 4096 px is scaled down")
+        XCTAssertEqual(Double(large.height), 819, accuracy: 1)
         XCTAssertEqual(large.file.pathExtension, "jpg")
 
-        let clear = try XCTUnwrap(BookImageStore.prepare(Self.picture(width: 2600, height: 600, transparent: true), name: "c", in: staging))
+        let clear = try XCTUnwrap(BookImageStore.prepare(Self.picture(width: 5000, height: 600, transparent: true), name: "c", in: staging))
         XCTAssertEqual(clear.file.pathExtension, "png", "Transparency stays (PNG)")
 
         XCTAssertNil(BookImageStore.prepare(Self.picture(width: 300, height: 20), name: "d", in: staging), "A thin rule is decoration")
         XCTAssertNil(BookImageStore.prepare(Data("<svg/>".utf8), name: "e", in: staging), "Not an image ImageIO shows")
+    }
+
+    /// Image data in another format, made from a picture, with an optional rotation tag.
+    private static func encode(_ data: Data, as type: UTType, orientation: Int? = nil) throws -> Data {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let output = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(output as CFMutableData, type.identifier as CFString, 1, nil))
+        var properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 1.0]
+        if let orientation { properties[kCGImagePropertyOrientation] = orientation }
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return output as Data
+    }
+
+    /// Every pixel of an image file, as RGBA bytes, after its rotation tag.
+    private static func pixels(_ url: URL) throws -> (width: Int, height: Int, bytes: [UInt8]) {
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        let side = max(properties[kCGImagePropertyPixelWidth] as? Int ?? 1, properties[kCGImagePropertyPixelHeight] as? Int ?? 1)
+        let image = try XCTUnwrap(CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: side,
+        ] as CFDictionary))
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8,
+                                              bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (image.width, image.height, bytes)
+    }
+
+    func testTIFFAndBMPBecomeLosslessPNG() throws {
+        let staging = BookImageStore.makeStagingFolder()
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let original = Self.picture(width: 800, height: 500)
+        for type in [UTType.tiff, UTType.bmp] {
+            let data = try Self.encode(original, as: type)
+            let input = staging.appendingPathComponent("input.\(type.preferredFilenameExtension ?? "img")")
+            try data.write(to: input)
+            let expected = try Self.pixels(input)
+            let kept = try XCTUnwrap(BookImageStore.prepare(data, name: "x-\(type.identifier)", in: staging), "\(type)")
+            XCTAssertEqual(kept.file.pathExtension, "png", "\(type)")
+            XCTAssertEqual([kept.width, kept.height], [800, 500], "Full size")
+            let result = try Self.pixels(kept.file)
+            XCTAssertEqual([result.width, result.height], [800, 500])
+            XCTAssertTrue(result.bytes == expected.bytes, "Every pixel the same (\(type))")
+        }
+    }
+
+    @MainActor
+    func testARotatedPhotoKeepsItsBytesAndIsTurnedWhenShown() async throws {
+        let staging = BookImageStore.makeStagingFolder()
+        defer { try? FileManager.default.removeItem(at: staging) }
+        // Stored 600 × 400 with a tag that turns it a quarter: it is shown 400 × 600.
+        let rotated = try Self.encode(Self.picture(width: 600, height: 400), as: .jpeg, orientation: 6)
+        let kept = try XCTUnwrap(BookImageStore.prepare(rotated, name: "r", in: staging))
+        XCTAssertEqual(try Data(contentsOf: kept.file), rotated, "Not encoded again")
+        XCTAssertEqual([kept.width, kept.height], [400, 600], "Sizes are as shown")
+
+        let bookID = UUID()
+        let folder = BookImageStore.folder(bookID: bookID)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: kept.file, to: folder.appendingPathComponent("0.jpeg"))
+        let entry = BookImageEntry(offset: 1, file: "0.jpeg", width: kept.width, height: kept.height, alt: "")
+        let cache = BookImageCache()
+        cache.root = BookImageStore.directory
+        let image = await cache.image(entry, bookID: bookID, pixels: 600)
+        let shown = try XCTUnwrap(image)
+        XCTAssertEqual(shown.size.width * shown.scale, 400, accuracy: 1, "Turned when decoded for the screen")
+        XCTAssertEqual(shown.size.height * shown.scale, 600, accuracy: 1)
     }
 
     @MainActor

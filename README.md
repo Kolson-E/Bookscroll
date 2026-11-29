@@ -553,8 +553,12 @@ The search screen comes in a later phase; this part is the engine.
   paragraph before it. Left out: the cover (the cover image and a short cover page), inline
   `data:` images, files that are missing or that ImageIO cannot read (SVG files), pictures under
   40 pixels on a side (rules, ornaments), and any picture used three times or more (chapter
-  ornaments). Pictures over 2048 pixels or 2 MB are scaled down (JPEG, or PNG with
-  transparency); others keep their bytes. They are files in
+  ornaments). Pictures are almost never encoded again: JPEG, PNG, GIF, HEIC and WebP up to
+  4096 pixels and 10 MB keep their original bytes (a rotated photo too: its rotation tag is
+  applied when it is shown); TIFF, BMP and other formats become PNG, which is lossless. Only a
+  picture over 4096 pixels or 10 MB is scaled down to 4096 pixels (JPEG at quality 0.92, or PNG
+  with transparency). The feed decodes each picture off the main thread at the size it is
+  shown, so a large original costs no more memory than a small one. They are files in
   `Application Support/BookImages/<book id>/`, with `images.json` listing each picture's place
   (the end of the text before it), size and alternative text, so the database does not grow.
   Other formats have no pictures. A book imported before pictures were supported gets them with

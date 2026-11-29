@@ -30,10 +30,14 @@ struct BookImageEntry: Codable, Equatable, Hashable, Sendable {
 /// (`BookImages/<book id>/<n>.<ext>`, with `images.json` listing them in text order).
 /// Thread-safe: it only reads and writes files.
 enum BookImageStore {
-    /// Longest side of a stored image, in pixels. Larger images are scaled down at import.
-    static let maximumPixelSize = 2048
-    /// Larger files are encoded again at import, even when they are small enough in pixels.
-    static let maximumKeptBytes = 2_000_000
+    /// Longest side of a kept original, in pixels. Larger pictures are scaled down to this.
+    static let maximumPixelSize = 4096
+    /// Larger files are scaled down, even when they are small enough in pixels.
+    static let maximumKeptBytes = 10_000_000
+    /// JPEG quality when a picture over the limits is scaled down (the only lossy step).
+    static let scaledQuality: CGFloat = 0.92
+    /// Formats whose bytes are kept as they are.
+    static let keptTypes: [UTType] = [.jpeg, .png, .gif, .heic, .webP]
     /// Smaller images (rules, ornaments, letters drawn as images) are left out.
     static let minimumSide = 40
     static let manifestName = "images.json"
@@ -52,10 +56,17 @@ enum BookImageStore {
         return url
     }
 
-    /// Checks image data and writes it as `<name>.<ext>` in `folder`: the original bytes when
-    /// they are a common format and not too large, else scaled down (JPEG, or PNG when the
-    /// image has transparency). Nil when the data is not an image ImageIO can show, or the
-    /// image is too small to be more than decoration.
+    /// Checks image data and writes it as `<name>.<ext>` in `folder`, losing as little as possible:
+    ///
+    /// - JPEG, PNG, GIF, HEIC and WebP up to `maximumPixelSize` and `maximumKeptBytes` keep
+    ///   their original bytes. A rotated photo stays as it is; its rotation tag is applied when
+    ///   it is shown (`BookImageCache`).
+    /// - Other formats (TIFF, BMP and the rest ImageIO reads) become PNG, which is lossless.
+    /// - Only a picture over the limits is scaled down to `maximumPixelSize`: JPEG at
+    ///   `scaledQuality`, or PNG when it has transparency.
+    ///
+    /// Width and height are as shown (after rotation). Nil when the data is not an image
+    /// ImageIO can show, or the image is too small to be more than decoration.
     static func prepare(_ data: Data, name: String, in folder: URL) -> (file: URL, width: Int, height: Int)? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) > 0,
@@ -68,20 +79,19 @@ enum BookImageStore {
         guard width >= minimumSide, height >= minimumSide else { return nil }
 
         let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
-        let keptTypes: [UTType] = [.jpeg, .png, .gif, .heic, .webP]
-        let orientation = properties[kCGImagePropertyOrientation] as? UInt32 ?? 1
-        if let type, keptTypes.contains(type), max(width, height) <= maximumPixelSize,
-           data.count <= maximumKeptBytes, orientation == 1,
-           let ext = type.preferredFilenameExtension {
+        let withinLimits = max(width, height) <= maximumPixelSize && data.count <= maximumKeptBytes
+        if withinLimits, let type, keptTypes.contains(type), let ext = type.preferredFilenameExtension {
             let url = folder.appendingPathComponent("\(name).\(ext)")
             guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
             return (url, width, height)
         }
 
+        // Decoded with its rotation applied, at full size unless it is over the limits.
+        let side = withinLimits ? max(width, height) : min(max(width, height), maximumPixelSize)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+            kCGImageSourceThumbnailMaxPixelSize: side,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         let hasAlpha: Bool
@@ -89,10 +99,12 @@ enum BookImageStore {
         case .none, .noneSkipFirst, .noneSkipLast: hasAlpha = false
         default: hasAlpha = true
         }
-        let outputType = hasAlpha ? UTType.png : UTType.jpeg
-        let url = folder.appendingPathComponent("\(name).\(hasAlpha ? "png" : "jpg")")
+        let lossless = withinLimits || hasAlpha
+        let outputType = lossless ? UTType.png : UTType.jpeg
+        let url = folder.appendingPathComponent("\(name).\(lossless ? "png" : "jpg")")
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, outputType.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        let encoding: [CFString: Any] = lossless ? [:] : [kCGImageDestinationLossyCompressionQuality: scaledQuality]
+        CGImageDestinationAddImage(destination, image, encoding as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return (url, image.width, image.height)
     }
