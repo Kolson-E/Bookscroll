@@ -462,7 +462,12 @@ its position) and scrolls the app makes itself. The bars move by their layers' s
 transform, which UIKit's own layout never sets, so a layout pass cannot knock them out of
 place. When the app leaves the front (Home Screen, app switcher) the bars come back first, so
 the app comes back with them shown: a tab bar sent to the background while moved away stops
-selecting tabs on iOS 26. With VoiceOver on they stay in place (`ScrollChrome.swift`).
+selecting tabs on iOS 26. The same holds when the feed leaves the window inside the app (a
+full-screen picture, another tab): the bars come back just before. The tab bar is never set to
+refuse touches: parts of it that iOS 26 rebuilds while it refuses them (after a full-screen
+picture, a sheet, a change of light or dark mode) went on refusing them, and the tabs stopped
+working until the app was quit. While it is away, a clear view over it gives the touches there
+to the feed instead. With VoiceOver on they stay in place (`ScrollChrome.swift`).
 
 ### Positions are offsets, not post indices
 

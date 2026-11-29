@@ -517,6 +517,54 @@ final class BookscrollUITests: XCTestCase {
         }
     }
 
+    /// A full-screen picture opened while the bars are away, then a tab: the tabs still work,
+    /// and a tap where the hidden tab bar was reaches the feed, not a tab.
+    func testTheTabsWorkAfterAPictureOpensWithTheBarsAway() {
+        let app = launch(sampleBooks: true, extra: ["-UITestHideBars", "-UITestSampleImages"], stopOnFailure: false)
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        let picture = app.descendants(matching: .any)["post.image"].firstMatch
+        var tries = 0
+        while !(picture.exists && picture.isHittable && picture.frame.maxY < app.frame.maxY - 120) && tries < 10 {
+            drag(app, by: 160)
+            tries += 1
+        }
+        if !picture.isHittable { drag(app, by: 120) }
+        assertTabBar(app, hidden: true, "Reading down hides the tab bar")
+
+        // Where the Library tab was: the feed takes the tap, the tab does not open.
+        let window = app.windows.firstMatch.frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.width * 0.3, dy: window.height - 30)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(app.navigationBars["Library"].exists, "A tap where the hidden tab bar was does not change the tab")
+        // The tap may have opened what is under it (a post's reader, a picture): close it.
+        let done = app.buttons["Done"].firstMatch
+        if done.exists && done.isHittable { done.tap() }
+        let closeViewer = app.buttons["imageViewer.close"].firstMatch
+        if closeViewer.exists && closeViewer.isHittable { closeViewer.tap() }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        for round in 1...2 {
+            if !picture.isHittable { drag(app, by: -120) }
+            XCTAssertTrue(picture.isHittable, "Round \(round): a picture is on screen")
+            picture.tap()
+            let viewer = app.descendants(matching: .any)["imageViewer.image"].firstMatch
+            XCTAssertTrue(viewer.waitForExistence(timeout: 5), "Round \(round): the picture opens full screen")
+            let close = app.buttons["imageViewer.close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 3))
+            close.tap()
+            waitUntilGone(viewer)
+            XCTAssertTrue(firstPost(app).waitForExistence(timeout: 5))
+            openTab(app, "Library")
+            XCTAssertTrue(app.navigationBars["Library"].exists, "Round \(round): the Library tab opens after the picture")
+            openTab(app, "Saved")
+            XCTAssertTrue(app.navigationBars["Saved"].exists, "Round \(round): and the Saved tab")
+            tab(app, "Feed")
+            XCTAssertTrue(firstPost(app).waitForExistence(timeout: 5))
+            drag(app, by: 220)
+            assertTabBar(app, hidden: true, "Round \(round): back in the feed, reading down hides the tab bar")
+        }
+    }
+
     // MARK: Reading stats
 
     /// Posts left on screen long enough count as read; a fast flick through the feed counts

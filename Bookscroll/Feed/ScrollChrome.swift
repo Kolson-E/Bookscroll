@@ -294,6 +294,12 @@ final class ScrollChromeView: UIView {
     /// Covers the status bar while the navigation bar is away, so posts do not show under
     /// the clock. The navigation bar slides under it.
     private var statusStrip: UIView?
+    /// Over the tab bar while it is away: takes the touches there and gives them to the feed,
+    /// so a tap where the bar was reaches the post under it, not a tab. The tab bar itself
+    /// always takes touches: on iOS 26, parts of the tab bar that UIKit rebuilds while it
+    /// refuses touches (after a full-screen picture, a sheet, a change of light or dark mode)
+    /// go on refusing them for good, and the tabs stop working until the app is quit.
+    private var touchShield: TouchShieldView?
     /// The bars' state as last applied, so only changes touch UIKit.
     private var appliedHidden: Bool?
     private var appliedStrip: Bool?
@@ -309,6 +315,20 @@ final class ScrollChromeView: UIView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
+    }
+
+    /// The feed is about to leave the window (another tab, a full-screen picture over it, the
+    /// app going away): the bars come back first, while they are still in the window. A tab
+    /// bar taken out of the window while moved away stops selecting tabs on iOS 26.
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        guard newWindow == nil, scrollView != nil else { return }
+        restWork?.cancel()
+        restWork = nil
+        stopEasing()
+        motion.place(0)
+        apply(input: nil)
+        for bar in [navigationBar as UIView?, tabBar as UIView?].compactMap({ $0 }) { Self.reset(bar) }
     }
 
     override func didMoveToWindow() {
@@ -374,6 +394,8 @@ final class ScrollChromeView: UIView {
         for bar in [navigationBar as UIView?, tabBar as UIView?].compactMap({ $0 }) { Self.reset(bar) }
         if hadBars { report() }
         scrollView = nil
+        touchShield?.removeFromSuperview()
+        touchShield = nil
         statusStrip?.removeFromSuperview()
         statusStrip = nil
         appliedStrip = nil
@@ -684,7 +706,7 @@ final class ScrollChromeView: UIView {
         guard onTrace != nil else { return }
         trace.restState = motion.isShown ? 0 : motion.isHidden ? 1 : 0.5
         trace.restOffset = tabBar?.layer.sublayerTransform.m42 ?? 0
-        trace.restTaps = tabBar?.isUserInteractionEnabled == false ? 0 : 1
+        trace.restTaps = tabBar?.isUserInteractionEnabled == false || touchShield?.isHidden == false ? 0 : 1
         if let window {
             var bars: [UITabBar] = []
             var stack: [UIView] = [window]
@@ -767,9 +789,15 @@ final class ScrollChromeView: UIView {
         let hidden = motion.isHidden
         if appliedHidden != hidden {
             appliedHidden = hidden
-            for bar in [navigationBar as UIView?, tabBar as UIView?].compactMap({ $0 }) {
-                bar.accessibilityElementsHidden = hidden
-                bar.isUserInteractionEnabled = !hidden
+            if let navigationBar {
+                navigationBar.accessibilityElementsHidden = hidden
+                navigationBar.isUserInteractionEnabled = !hidden
+            }
+            if let tabBar {
+                // Never `isUserInteractionEnabled = false` on the tab bar (see `touchShield`).
+                tabBar.accessibilityElementsHidden = hidden
+                tabBar.isUserInteractionEnabled = true
+                shieldTabBar(hidden)
             }
             // The bars' buttons came or went: assistive apps (and UI tests) read the screen again.
             UIAccessibility.post(notification: .layoutChanged, argument: nil)
@@ -780,6 +808,22 @@ final class ScrollChromeView: UIView {
             let moved = abs(tabBar.layer.sublayerTransform.m42 - tabBefore)
             if fromFinger, moved > abs(input) + 0.5 { trace.fasterThanContent += 1 }
         }
+    }
+
+    /// Puts the shield over the tab bar (`hidden`), or takes it away.
+    private func shieldTabBar(_ hidden: Bool) {
+        guard hidden, let tabBar, let host = tabBar.superview, let scrollView else {
+            touchShield?.isHidden = true
+            return
+        }
+        let shield = touchShield ?? TouchShieldView()
+        touchShield = shield
+        if shield.superview !== host || host.subviews.firstIndex(of: shield).map({ $0 < (host.subviews.firstIndex(of: tabBar) ?? 0) }) == true {
+            host.insertSubview(shield, aboveSubview: tabBar)
+        }
+        shield.frame = tabBar.frame
+        shield.target = scrollView
+        shield.isHidden = false
     }
 
     private func placeStatusStrip() {
@@ -798,6 +842,29 @@ final class ScrollChromeView: UIView {
         }
         strip.frame = CGRect(x: 0, y: 0, width: host.bounds.width, height: max(0, navigationBar.frame.minY))
         strip.backgroundColor = UIColor(Theme.background)
+    }
+}
+
+/// Over the tab bar while it is away: a touch there goes to the feed's own view at that point,
+/// as if the bar were not there.
+final class TouchShieldView: UIView {
+    weak var target: UIView?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, self.point(inside: point, with: event) else { return nil }
+        guard let target, target.window === window else { return nil }
+        return target.hitTest(convert(point, to: target), with: event) ?? target
     }
 }
 
