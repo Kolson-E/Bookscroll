@@ -1088,13 +1088,14 @@ final class BookscrollUITests: XCTestCase {
 
     /// The main-thread stalls the app's watchdog saw (`-UITestWatchdog`), as (start, length in
     /// milliseconds); start is seconds since 1970, shared with this process.
-    private func watchdogStalls(_ app: XCUIApplication) -> [(start: TimeInterval, length: Double)] {
+    /// `byTest`: a stack sample during the stall showed XCTest reading the screen.
+    private func watchdogStalls(_ app: XCUIApplication) -> [(start: TimeInterval, length: Double, byTest: Bool)] {
         let readout = app.descendants(matching: .any).matching(identifier: "debug.watchdog").firstMatch
         guard readout.waitForExistence(timeout: 5), let value = readout.value as? String else { return [] }
-        return value.split(separator: ";").compactMap { pair in
-            let parts = pair.split(separator: ":")
-            guard parts.count == 2, let start = TimeInterval(parts[0]), let length = Double(parts[1]) else { return nil }
-            return (start, length)
+        return value.split(separator: ";").compactMap { entry in
+            let parts = entry.split(separator: ":")
+            guard parts.count >= 2, let start = TimeInterval(parts[0]), let length = Double(parts[1]) else { return nil }
+            return (start, length, parts.count > 2 && parts[2] == "t")
         }
     }
 
@@ -1110,26 +1111,25 @@ final class BookscrollUITests: XCTestCase {
         // The first posts of every book are read in the background now; let that finish.
         RunLoop.current.run(until: Date().addingTimeInterval(4))
 
+        // Stalls XCTest did not cause (by the stack samples), and all stalls, per step.
         var steps: [(name: String, stalls: [Double])] = []
         func step(_ name: String, _ body: () -> Void) {
             let start = Date().timeIntervalSince1970
             body()
             let end = Date().timeIntervalSince1970
-            let stalls = watchdogStalls(app).filter { $0.start >= start && $0.start <= end }.map { $0.length }
+            let inStep = watchdogStalls(app).filter { $0.start >= start && $0.start <= end }
+            let stalls = inStep.filter { !$0.byTest }.map { $0.length }
             steps.append((name, stalls))
             print(String(format: "DEBUG: step %@ from %.3f to %.3f", name, start, end))
-            print("DEBUG: stalls \(name): \(stalls.count) [\(stalls.map { String(Int($0)) }.joined(separator: ", "))] ms over \(Int((end - start) * 1000)) ms")
+            print("DEBUG: stalls \(name): \(inStep.count) [\(inStep.map { String(Int($0.length)) + ($0.byTest ? "t" : "") }.joined(separator: ", "))] ms over \(Int((end - start) * 1000)) ms (t: XCTest reading the screen)")
         }
 
         step("mix") {
             for _ in 0..<14 { app.swipeUp(velocity: .fast) }
-            // Bookmarks for the Saved step: only buttons on screen, clear of the bars.
+            // Bookmarks for the Saved step, when one is on screen (few screen reads).
             for _ in 0..<3 {
-                let bottom = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : app.frame.maxY
-                let onScreen = app.buttons.matching(identifier: "post.bookmark").allElementsBoundByIndex.first {
-                    $0.label == "Bookmark" && $0.frame.minY > 120 && $0.frame.maxY < bottom - 8 && $0.isHittable
-                }
-                onScreen?.tap()
+                let bookmark = app.buttons["Bookmark"].firstMatch
+                if bookmark.exists && bookmark.isHittable && bookmark.frame.minY > 120 { bookmark.tap() }
                 app.swipeUp()
             }
         }

@@ -17,8 +17,9 @@ final class MainThreadWatchdog: @unchecked Sendable {
     static var isRequested: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
 
     private let lock = NSLock()
-    /// (wall-clock start, length in seconds), oldest first; the newest 400.
-    private var stalls: [(start: TimeInterval, length: TimeInterval)] = []
+    /// (wall-clock start, length in seconds, XCTest was reading the screen), oldest first;
+    /// the newest 400.
+    private var stalls: [(start: TimeInterval, length: TimeInterval, byTest: Bool)] = []
     /// What the main thread was doing during long stalls: (stall start, time into the stall,
     /// frames); the newest 60.
     private var samples: [(start: TimeInterval, at: TimeInterval, frames: [String])] = []
@@ -52,12 +53,16 @@ final class MainThreadWatchdog: @unchecked Sendable {
             let answered = DispatchSemaphore(value: 0)
             DispatchQueue.main.async { answered.signal() }
             var next = 0
+            var byTest = false
             while true {
                 let wait = next < Self.sampleTimes.count ? Self.sampleTimes[next] : 3600
                 let deadline = DispatchTime(uptimeNanoseconds: clock + UInt64(wait * 1_000_000_000))
                 if answered.wait(timeout: deadline) == .success { break }
                 next += 1
                 if let frames = sampleMainThread() {
+                    // XCTest reads the screen on the app's main thread between gestures; a
+                    // person using the app never waits for that.
+                    if frames.contains(where: { $0.hasPrefix("XCTAutomationSupport") || $0.hasPrefix("XCTest") }) { byTest = true }
                     lock.lock()
                     samples.append((sent, wait, frames))
                     if samples.count > 60 { samples.removeFirst(samples.count - 60) }
@@ -67,7 +72,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
             let length = TimeInterval(DispatchTime.now().uptimeNanoseconds - clock) / 1_000_000_000
             if length >= Self.threshold {
                 lock.lock()
-                stalls.append((sent, length))
+                stalls.append((sent, length, byTest))
                 if stalls.count > 400 { stalls.removeFirst(stalls.count - 400) }
                 lock.unlock()
             }
@@ -157,12 +162,13 @@ final class MainThreadWatchdog: @unchecked Sendable {
         }.joined(separator: "§")
     }
 
-    /// "start:milliseconds" pairs, separated by ";". Start is seconds since 1970, which the
+    /// "start:milliseconds" pairs, with ":t" when XCTest was seen reading the screen during the
+    /// stall, separated by ";". Start is seconds since 1970, which the
     /// UI test process shares, so it can keep only the stalls inside each of its steps.
     var report: String {
         lock.lock()
         defer { lock.unlock() }
-        return stalls.map { String(format: "%.3f:%.0f", $0.start, $0.length * 1000) }.joined(separator: ";")
+        return stalls.map { String(format: "%.3f:%.0f", $0.start, $0.length * 1000) + ($0.byTest ? ":t" : "") }.joined(separator: ";")
     }
 }
 
