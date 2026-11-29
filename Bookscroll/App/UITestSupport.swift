@@ -37,7 +37,16 @@ enum UITestSupport {
         BookTextStore.directory = text
         let container: ModelContainer
         do {
-            container = try LibraryContainer.make(inMemory: true)
+            if arguments.contains(largeLibraryArgument) {
+                // On disk, as on a phone: an in-memory store does not wait on the database
+                // the way a real library does.
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("UITestLibrary", isDirectory: true)
+                try? FileManager.default.removeItem(at: folder)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                container = try LibraryContainer.make(url: folder.appendingPathComponent("Library.store"))
+            } else {
+                container = try LibraryContainer.make(inMemory: true)
+            }
         } catch {
             fatalError("The UI test library could not be created: \(error)")
         }

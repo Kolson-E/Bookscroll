@@ -1168,6 +1168,15 @@ final class BookscrollUITests: XCTestCase {
 
         let all = steps.flatMap { $0.stalls }
         print("DEBUG: stalls total \(all.count), longest \(Int(all.max() ?? 0)) ms")
+        // What the main thread was doing in the long stalls.
+        let samples = app.descendants(matching: .any).matching(identifier: "debug.watchdog.samples").firstMatch
+        if samples.waitForExistence(timeout: 5), let value = samples.value as? String {
+            for (n, sample) in value.split(separator: "§").enumerated() {
+                for line in sample.split(separator: "\n") {
+                    print("DEBUG: sample \(n) \(line)")
+                }
+            }
+        }
         for (name, stalls) in steps {
             XCTAssertLessThan(stalls.max() ?? 0, 700, "\(name): the main thread stopped for \(Int(stalls.max() ?? 0)) ms")
             XCTAssertLessThanOrEqual(stalls.filter { $0 >= 250 }.count, 3, "\(name): \(stalls.filter { $0 >= 250 }.count) stalls of 250 ms or more")
