@@ -31,8 +31,12 @@ struct BookscrollApp: App {
         searchIndex = try? SearchIndex(url: SearchIndex.defaultURL)
         stats = ReadingStats()
         #endif
+        // Before any import can stage a file (a book opened from Files at launch).
         FileStaging.removeLeftovers()
-        if platform { SearchIndex.removeOlderFiles() }
+        // The old index file can be large; deleting it waits, so it never blocks the launch.
+        if platform {
+            Task.detached(priority: .background) { SearchIndex.removeOlderFiles() }
+        }
         self.container = container
         let app = AppModel(container: container, searchIndex: searchIndex, stats: stats, platform: platform)
         AppModel.current = app

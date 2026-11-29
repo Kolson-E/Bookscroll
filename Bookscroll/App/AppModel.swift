@@ -400,7 +400,9 @@ final class AppModel {
 
     /// Tells the avatar cache which books show their initial by choice.
     private func refreshCoverChoices() {
-        let hidden = Set(store.allBooks().filter { !$0.showsCover }.map(\.id))
+        // Only the books that hide their cover: usually none, so the launch reads no books here.
+        let descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.showsCover == false })
+        let hidden = Set(((try? container.mainContext.fetch(descriptor)) ?? []).map(\.id))
         CoverCache.shared.setHidden(hidden)
     }
 

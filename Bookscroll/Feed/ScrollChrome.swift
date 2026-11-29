@@ -209,17 +209,21 @@ struct ScrollChromeTrace: Equatable, Sendable {
     /// Frames of a flick in which the feed laid out posts but the content moved smoothly, so
     /// the bars moved with it (they used to stop for that frame).
     var layoutFramesKept = 0
+    /// Frames of the bars' ease, and the frames among them that came late: more than one and a
+    /// half frame intervals after the one before (a hitch the eye sees as a stutter).
+    var easeFrames = 0
+    var droppedFrames = 0
     /// Counts reports across all feeds, so the UI tests read the newest one when SwiftUI
     /// keeps an old feed's report on screen for a moment.
     var sequence = 0
 
     var summary: String {
         String(
-            format: "frames=%d faster=%d ease=%.0f notBack=%d hidden=%d shown=%d state=%.1f offset=%.1f taps=%d bars=%d same=%d hit=%d seen=%d touches=%d tab=%d control=%d items=%d att=%d det=%d pan=%.0f panMoved=%.0f fromTop=%.0f layout=%.0f flick=%.0f kept=%d seq=%d path=%@",
+            format: "frames=%d faster=%d ease=%.0f notBack=%d hidden=%d shown=%d state=%.1f offset=%.1f taps=%d bars=%d same=%d hit=%d seen=%d touches=%d tab=%d control=%d items=%d att=%d det=%d pan=%.0f panMoved=%.0f fromTop=%.0f layout=%.0f flick=%.0f kept=%d easeFrames=%d drops=%d seq=%d path=%@",
             frames, fasterThanContent, Double(fastestEase), notBackInPlace, restsHidden, restsShown,
             restState, Double(restOffset), restTaps, tabBarsInWindow, isScreensTabBar, tapReachesTabBar, tabBarsSeen,
             touchesOnTabBar, selectedTab, tapHitsControl, enabledItems,
-            attaches, detaches, Double(lastPan), Double(lastPanMoved), Double(restFromTop), Double(layoutMoved), Double(flickMoved), layoutFramesKept, sequence, hitPath
+            attaches, detaches, Double(lastPan), Double(lastPanMoved), Double(restFromTop), Double(layoutMoved), Double(flickMoved), layoutFramesKept, easeFrames, droppedFrames, sequence, hitPath
         )
     }
 }
@@ -643,6 +647,9 @@ final class ScrollChromeView: UIView {
         apply(input: nil)
         if onTrace != nil, dt > 0 {
             trace.fastestEase = max(trace.fastestEase, abs(motion.tabOffset - before) / CGFloat(dt))
+            trace.easeFrames += 1
+            if let last = lastEaseTimestamp, link.timestamp - last > dt * 1.5 { trace.droppedFrames += 1 }
+            lastEaseTimestamp = link.timestamp
         }
         if done {
             stopEasing()
@@ -653,7 +660,11 @@ final class ScrollChromeView: UIView {
     private func stopEasing() {
         easeLink?.invalidate()
         easeLink = nil
+        lastEaseTimestamp = nil
     }
+
+    /// When the last ease frame was shown (trace only).
+    private var lastEaseTimestamp: CFTimeInterval?
 
     private func didRest() {
         guard onTrace != nil else { return }

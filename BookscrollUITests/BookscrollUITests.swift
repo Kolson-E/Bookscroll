@@ -394,6 +394,10 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertEqual(trace["faster"], 0, "The tab bar never moved faster than the content: \(text)", file: file, line: line)
         XCTAssertEqual(trace["notBack"], 0, "The tab bar always came back to its place: \(text)", file: file, line: line)
         XCTAssertLessThanOrEqual(trace["ease"] ?? .infinity, 2200, "The ease never jumped: \(text)", file: file, line: line)
+        // Lag: few late frames while the bars ease. Generous, because a CI simulator is slow.
+        let easeFrames = trace["easeFrames"] ?? 0
+        print("DEBUG: ease frames \(Int(easeFrames)), late \(Int(trace["drops"] ?? -1))")
+        XCTAssertLessThanOrEqual(trace["drops"] ?? .infinity, easeFrames / 2 + 4, "The bars' ease rarely stuttered: \(text)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(trace["hidden"] ?? 0, minimumRests, "Rests hidden: \(text)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(trace["shown"] ?? 0, minimumRests, "Rests shown: \(text)", file: file, line: line)
     }

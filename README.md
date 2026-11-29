@@ -535,6 +535,15 @@ The search screen comes in a later phase; this part is the engine.
   its text each time it appears.
 - **Measured ahead, in the background.** When the feed loads new posts, their line counts are
   computed off the main thread, so a row that comes on screen finds the answer ready.
+- **Skim filter.** Each scroll frame updates only the posts on screen (usually two to four),
+  so the filter's cost does not grow with the feed.
+- **Launch.** Before the first screen the app opens the library and the search index and
+  reads the marks. The cover check reads only books that hide their cover, and deleting the
+  old search file waits in the background.
+- **Checked in CI.** The bar-motion trace counts late frames while the bars ease (a frame
+  more than one and a half intervals after the one before). The UI tests print the count and
+  fail when more than half of the ease frames, plus 4, came late; a CI simulator is slower than
+  a phone, so the limit is generous.
 
 ### Text pipeline
 
