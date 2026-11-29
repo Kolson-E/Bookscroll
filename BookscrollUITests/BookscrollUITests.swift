@@ -1122,10 +1122,13 @@ final class BookscrollUITests: XCTestCase {
 
         step("mix") {
             for _ in 0..<14 { app.swipeUp(velocity: .fast) }
-            // Bookmarks for the Saved step.
-            let bookmark = app.buttons["Bookmark"].firstMatch
-            for _ in 0..<3 where bookmark.waitForExistence(timeout: 3) {
-                bookmark.tap()
+            // Bookmarks for the Saved step: only buttons on screen, clear of the bars.
+            for _ in 0..<3 {
+                let bottom = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : app.frame.maxY
+                let onScreen = app.buttons.matching(identifier: "post.bookmark").allElementsBoundByIndex.first {
+                    $0.label == "Bookmark" && $0.frame.minY > 120 && $0.frame.maxY < bottom - 8 && $0.isHittable
+                }
+                onScreen?.tap()
                 app.swipeUp()
             }
         }

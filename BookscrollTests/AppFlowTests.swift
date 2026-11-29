@@ -33,8 +33,7 @@ final class AppFlowTests: XCTestCase {
 
         var guardCount = 0
         while model.canLoadEarlier && guardCount < 100 { model.loadEarlier(); guardCount += 1 }
-        while model.canLoadLater && guardCount < 200 { model.loadLater(); guardCount += 1 }
-        XCTAssertEqual(model.paragraphs.map(\.index), Array(0..<300), "Contiguous, no gaps or repeats")
+        XCTAssertEqual(model.paragraphs.map(\.index), Array(0...125), "Contiguous to the start, no gaps or repeats")
 
         model.topVisibleIndex = 90
         XCTAssertEqual(model.continueOffset, model.paragraphs[90].charStart)
@@ -43,6 +42,15 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(model.chapterHeading(before: 0), "Chapter 1")
         XCTAssertNil(model.chapterHeading(before: 1))
         XCTAssertEqual(model.chapterHeading(before: 12), "Chapter 2")
+
+        // Paging to the end keeps at most `maximumParagraphs`: the oldest go.
+        while model.canLoadLater && guardCount < 200 { model.loadLater(); guardCount += 1 }
+        let limit = ContextReaderModel.maximumParagraphs
+        XCTAssertEqual(model.paragraphs.map(\.index), Array((300 - limit)..<300), "The last \(limit) paragraphs, contiguous")
+        XCTAssertTrue(model.canLoadEarlier, "The paragraphs let go can be read again")
+        model.loadEarlier()
+        XCTAssertEqual(model.paragraphs.first?.index, 300 - limit - ContextReaderModel.window)
+        XCTAssertEqual(model.paragraphs.count, limit)
     }
 
     func testReaderHighlightsEveryParagraphOfAPassage() throws {
