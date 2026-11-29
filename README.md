@@ -527,6 +527,15 @@ Compaction only moves and returns pages; no row changes, and a unit test checks 
 book is byte for byte the same afterwards.
 The search screen comes in a later phase; this part is the engine.
 
+### Feed performance
+
+- **Post text is measured once.** Whether a post needs "Show more" depends on its line count
+  at the feed's width. `Feed/PostTextMeasure.swift` counts the lines with TextKit and caches
+  the answer by text, font, size and width; a row no longer lays out a hidden second copy of
+  its text each time it appears.
+- **Measured ahead, in the background.** When the feed loads new posts, their line counts are
+  computed off the main thread, so a row that comes on screen finds the answer ready.
+
 ### Text pipeline
 
 - **EPUB**: `META-INF/container.xml` → OPF metadata (title, creators), manifest and linear

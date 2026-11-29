@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 import QuartzCore
+import SwiftUI
+import UIKit
 
 @MainActor
 @Observable
@@ -236,7 +238,24 @@ final class FeedViewModel {
 
     private func sync() {
         guard let engine else { return }
+        let new = engine.posts.filter { !preparedIDs.contains($0.id) }
         posts = engine.posts
         isAtEnd = engine.isAtEnd
+        prepareLayout(of: new)
+    }
+
+    /// Posts whose line counts were handed to `PostTextMeasure.prepare`.
+    @ObservationIgnored private var preparedIDs: Set<String> = []
+
+    /// Counts the lines of new posts in the background, before their rows come on screen.
+    private func prepareLayout(of new: [FeedPost]) {
+        let width = PostTextMeasure.lastWidth
+        guard width > 0, !new.isEmpty else { return }
+        for post in new { preparedIDs.insert(post.id) }
+        if preparedIDs.count > 5000 { preparedIDs = Set(new.map(\.id)) }
+        let settings = AppSettings.shared
+        let dynamicTypeSize = DynamicTypeSize(UITraitCollection.current.preferredContentSizeCategory) ?? .large
+        let font = settings.postTypeface.uiFont(size: PostTextSize.points(settings.postTextSize, dynamicTypeSize: dynamicTypeSize))
+        PostTextMeasure.prepare(new.map(\.segment.text), font: font, width: width)
     }
 }

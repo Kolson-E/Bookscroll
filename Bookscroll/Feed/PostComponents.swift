@@ -332,8 +332,8 @@ struct PostRow: View {
     private var isBookmarked: Bool { bookmarkColor != nil }
 
     @State private var expanded = false
-    @State private var limitedHeight: CGFloat = 0
-    @State private var fullHeight: CGFloat = 0
+    /// Width of the post text, for counting its lines (`PostTextMeasure`).
+    @State private var textWidth: CGFloat = 0
     @State private var bookmarkBurst = false
     /// The bubble of bookmark colours beside the bookmark button.
     @State private var showsColorBubble = false
@@ -364,7 +364,13 @@ struct PostRow: View {
     /// Gap between the avatar and the first button under it.
     private static let columnGap: CGFloat = 4
 
-    private var isTruncated: Bool { !expanded && fullHeight > limitedHeight + 1 }
+    /// The text has more lines than the collapsed post shows. The lines are counted once per
+    /// text, width and font (`PostTextMeasure`), instead of laying out a hidden full copy.
+    private var isTruncated: Bool {
+        guard !expanded, textWidth > 0 else { return false }
+        let font = settings.postTypeface.uiFont(size: textSize)
+        return PostTextMeasure.lineCount(post.segment.text, font: font, width: textWidth) > collapsedLineLimit
+    }
 
     /// Post text size from Settings, in points. The title and author use it too, as on X.
     /// The accessibility text sizes (Larger Accessibility Sizes) still enlarge it.
@@ -762,28 +768,16 @@ struct PostRow: View {
             .background(
                 GeometryReader { proxy in
                     Color.clear
-                        .onAppear { limitedHeight = proxy.size.height }
-                        .onChange(of: proxy.size.height) { _, height in limitedHeight = height }
+                        .onAppear {
+                            textWidth = proxy.size.width
+                            PostTextMeasure.lastWidth = proxy.size.width
+                        }
+                        .onChange(of: proxy.size.width) { _, width in
+                            textWidth = width
+                            PostTextMeasure.lastWidth = width
+                        }
                 }
             )
-            .background(alignment: .topLeading) {
-                if !expanded {
-                    Text(post.segment.text)
-                        .font(textFont)
-                        .lineSpacing(textLineSpacing)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .hidden()
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear
-                                    .onAppear { fullHeight = proxy.size.height }
-                                    .onChange(of: proxy.size.height) { _, height in fullHeight = height }
-                            }
-                        )
-                        .accessibilityHidden(true)
-                }
-            }
     }
 
     /// Read in context and share, one above the other under the avatar. Each is a full
