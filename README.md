@@ -68,44 +68,53 @@ every push.
 
 ## Install with AltStore (Windows PC, free)
 
-No Mac and no paid account. A free Apple ID and a Windows PC on the same Wi-Fi as the iPhone.
+No Mac and no paid account. A free Apple ID and a Windows PC on the same network as the iPhone.
 `.github/workflows/altstore.yml` builds `Bookscroll.ipa` on a GitHub macOS runner and puts it on
-the release **altstore** of this repository. AltStore signs it with your Apple ID.
+the release **Bookscroll for AltStore** (tag `altstore`) of this repository. AltStore signs it
+with your Apple ID.
 
-**Build the app file (GitHub app or github.com):** Actions › AltStore build › Run workflow
-(branch `main`). It takes about 10 to 15 minutes. Then Releases › **Bookscroll for AltStore**
-holds `Bookscroll.ipa`.
+**Build the app file.** The release does not update by itself: a new version appears there only
+after a build runs. In the GitHub app or on github.com: Actions › AltStore build › Run workflow,
+choose branch `claude/new-session-c3goac`, then **Run workflow**. Wait about 3 minutes for the
+green check. The repository is public, so Safari downloads `Bookscroll.ipa` without signing in.
 
 **On the Windows PC (one time):**
 
 1. Install **iTunes** and **iCloud** from apple.com (the download links on Apple's pages, not
-   the Microsoft Store versions).
+   the Microsoft Store versions). This also installs **Bonjour** and **Apple Mobile Device
+   Service**, which AltStore uses to find the PC; both start automatically.
 2. Install **AltServer** from altstore.io and start it. Its icon is in the system tray (click
-   the ^ arrow near the clock).
-3. Connect the iPhone with a cable. Unlock it and tap **Trust**. In iTunes, select the phone
-   and turn on **Sync with this iPhone over Wi-Fi**, then **Apply**.
-4. AltServer tray icon › **Install AltStore** › your iPhone. Sign in with your Apple ID.
+   the ^ arrow near the clock). Set it to start when you sign in to Windows.
+3. If Windows Firewall asks, allow AltServer on your network, so the phone can connect to it.
+4. Connect the iPhone with a cable. Unlock it and tap **Trust**. In iTunes, click the phone
+   icon › **Summary**, tick **Sync with this iPhone over Wi-Fi**, then **Apply**.
+5. AltServer tray icon › **Install AltStore** › your iPhone. Sign in with your Apple ID.
 
 **On the iPhone (one time):**
 
-5. Settings › General › VPN & Device Management › your Apple ID › **Trust**.
-6. Settings › Privacy & Security › **Developer Mode** › On. The phone restarts; confirm
+6. Settings › General › VPN & Device Management › your Apple ID › **Trust**.
+7. Settings › Privacy & Security › **Developer Mode** › On. The phone restarts; confirm
    **Turn On**.
 
-**Install Bookscroll:**
+**Install Bookscroll (from the phone, no cable):** the PC is on with AltServer running, the
+phone is unlocked, and both are on the same router's main network (not a guest network). The PC
+can be on Ethernet while the phone is on Wi-Fi. iTunes does not need to be open.
 
-7. In Safari, sign in to github.com, open this repository › Releases › Bookscroll for AltStore,
-   and tap **Bookscroll.ipa**. Tap **Download**.
-8. Open **AltStore** › My Apps › **+** (top left) › Downloads › `Bookscroll.ipa`. Wait until
-   it shows in My Apps, then open Bookscroll from the home screen.
+8. In Safari, open this repository › Releases › **Bookscroll for AltStore**, and tap
+   **Bookscroll.ipa**. Tap **Download**.
+9. Open **AltStore** › My Apps › **+** (top-left corner) › Downloads › `Bookscroll.ipa`. Wait
+   until it shows in My Apps, then open Bookscroll from the home screen.
+10. If iOS says "Untrusted Developer" (this can happen again after a refresh or a new
+    certificate): Settings › General › VPN & Device Management › your Apple ID › **Trust**.
 
 | Fact | Detail |
 |---|---|
 | 7-day renewal | A free Apple ID signs apps for 7 days. AltStore renews them in the background when the PC is on, AltServer runs, and the phone is on the same Wi-Fi. In AltStore › My Apps you see the days left; tap **Refresh All** to renew by hand. |
 | If it expires | Bookscroll does not open until you refresh it. Your library stays. |
+| AltStore cannot find the PC | Check that AltServer is in the tray, the phone is unlocked, and both are on the same main network (not a guest network). Then try again. |
 | App limit | A free Apple ID allows 3 sideloaded apps at a time. AltStore is one; Bookscroll and its widget extension may count as two. |
 | Widgets | The app finds the app group that AltStore makes (`group.<bundle id>.<team id>`). If the widgets still show "No book in progress", the rest of the app works the same. |
-| Update the app | Run the workflow again, download the new `Bookscroll.ipa`, and open it in AltStore. Your library stays. |
+| Update the app | Run the workflow again (branch `claude/new-session-c3goac`), download the new `Bookscroll.ipa` in Safari, and open it in AltStore. Your library stays. |
 | Not checked | AltStore and the iPhone install cannot be tested in CI. The build and the `.ipa` are. |
 
 **SideStore** (sidestore.io) installs the same `.ipa` and renews it from the phone itself, so the
