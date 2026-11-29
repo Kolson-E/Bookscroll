@@ -34,6 +34,9 @@ struct ScrollChromeMotion: Equatable, Sendable {
     static let settleRate: Double = 20
     /// During a flick the bars move at most this many points per point of content.
     static let largestFlickCoupling: CGFloat = 4
+    /// A flick brings the bars to their end when the content has this much glide left: the
+    /// last points of a glide are too slow to carry them, and nothing should move after it.
+    static let flickArrivalMargin: CGFloat = 6
     /// Room under the tab bar for its shadow, so nothing of it shows when it is hidden.
     static let tabShadowRoom: CGFloat = 16
 
@@ -84,14 +87,16 @@ struct ScrollChromeMotion: Equatable, Sendable {
     }
 
     /// How many points the bars move per point of content during a flick, so that they reach
-    /// `target` just as the content stops after `remaining` more points (signed like the
-    /// content's movement). 0 when the bars are there or the target is the other way; at least
-    /// 1 (the content carries them there anyway) and at most `largestFlickCoupling`.
+    /// `target` as the content stops. `remaining` is the content's movement still to come,
+    /// this frame's step included (signed like the content's movement). The bars arrive
+    /// `flickArrivalMargin` early. 0 when the bars are there or the target is the other way;
+    /// at least 1 (the content carries them there anyway) and at most `largestFlickCoupling`.
     static func flickCoupling(from hidden: CGFloat, to target: CGFloat, remaining: CGFloat) -> CGFloat {
         let needed = target - hidden
         guard abs(needed) > 0.5, remaining.isFinite, remaining != 0, (needed > 0) == (remaining > 0) else { return 0 }
-        guard abs(remaining) > 0.5 else { return largestFlickCoupling }
-        return min(max(needed / remaining, 1), largestFlickCoupling)
+        let usable = abs(remaining) - flickArrivalMargin
+        guard usable > 0.5 else { return largestFlickCoupling }
+        return min(max(abs(needed) / usable, 1), largestFlickCoupling)
     }
 
     /// Where a flick sends the bars: away when it goes down the feed, back when it goes up,
@@ -542,7 +547,9 @@ final class ScrollChromeView: UIView {
             if let target = flickTarget {
                 // Guided: the bars arrive at `target` as the content stops.
                 let velocity = interval > 0 && interval < 0.1 ? step / CGFloat(interval) : 0
-                let remaining = ScrollChromeMotion.glideDistance(velocity: velocity, rate: scrollView.decelerationRate.rawValue)
+                // `velocity` is this frame's average speed: the glide from there is about the
+                // rest, plus half of this step.
+                let remaining = ScrollChromeMotion.glideDistance(velocity: velocity, rate: scrollView.decelerationRate.rawValue) + step / 2
                 let coupling = velocity == 0 ? 1 : ScrollChromeMotion.flickCoupling(from: motion.hidden, to: target, remaining: remaining)
                 motion.guide(by: step * coupling)
             } else {

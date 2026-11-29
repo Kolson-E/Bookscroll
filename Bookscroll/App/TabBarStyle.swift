@@ -22,8 +22,9 @@ struct TabBarIcon: Equatable {
 /// X's tab bar: icons only, with no names under them. Every icon is in the text colour; the
 /// selected tab shows its icon filled, the others outlined. SwiftUI's TabView has no
 /// icon-only style, so this view finds the window's UITabBar and sets its items: no title
-/// (the name stays as the VoiceOver label), the two icons, and the icon moved down to the
-/// middle of the bar, where the name used to be.
+/// (the name stays as the VoiceOver label), the two icons, and each icon moved to the middle
+/// of its button. The move is measured: the app finds where iOS drew the icon and shifts it by
+/// the difference, so it is centred whatever the iOS version's own layout.
 struct TabBarStyle: UIViewRepresentable {
     let icons: [TabBarIcon]
     let color: UIColor
@@ -46,8 +47,6 @@ final class TabBarStyleView: UIView {
     var icons: [TabBarIcon] = []
     var color: UIColor = .label
 
-    /// Without a title the icon would sit at the top of the bar: this moves it to the middle.
-    static let iconDrop: CGFloat = 6
     /// About the size and stroke of X's icons.
     static let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
 
@@ -70,9 +69,38 @@ final class TabBarStyleView: UIView {
             item.largeContentSizeImage = UIImage(systemName: icon.symbol)
             item.image = Self.image(icon.symbol, color: color)
             item.selectedImage = Self.image(icon.selectedSymbol, color: color)
-            let insets = UIEdgeInsets(top: Self.iconDrop, left: 0, bottom: -Self.iconDrop, right: 0)
-            if item.imageInsets != insets { item.imageInsets = insets }
         }
+        centreIcons(in: tabBar)
+    }
+
+    /// Without a title iOS leaves the icon where it sits above a title, near the top of the
+    /// button. Each icon is moved by the distance between its centre and its button's centre.
+    private func centreIcons(in tabBar: UITabBar) {
+        tabBar.layoutIfNeeded()
+        let buttons = tabBar.subviews.filter { $0 is UIControl }.sorted { $0.frame.minX < $1.frame.minX }
+        guard let items = tabBar.items, buttons.count == items.count else { return }
+        var moved = false
+        for (button, item) in zip(buttons, items) {
+            button.layoutIfNeeded()
+            guard let imageView = Self.firstImageView(in: button), imageView.bounds.height > 0 else { continue }
+            let frame = imageView.convert(imageView.bounds, to: button)
+            let shift = ((button.bounds.midY - frame.midY) * 2).rounded() / 2
+            guard abs(shift) >= 0.5 else { continue }
+            var insets = item.imageInsets
+            insets.top += shift
+            insets.bottom -= shift
+            item.imageInsets = insets
+            moved = true
+        }
+        if moved { tabBar.setNeedsLayout() }
+    }
+
+    private static func firstImageView(in view: UIView) -> UIImageView? {
+        for subview in view.subviews {
+            if let imageView = subview as? UIImageView, imageView.image != nil, !imageView.isHidden { return imageView }
+            if let found = firstImageView(in: subview) { return found }
+        }
+        return nil
     }
 
     private static func image(_ name: String, color: UIColor) -> UIImage? {

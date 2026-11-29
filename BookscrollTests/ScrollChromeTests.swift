@@ -214,7 +214,7 @@ final class ScrollChromeTests: XCTestCase {
             XCTAssertEqual(motion.flickTarget(contentVelocity: velocity, endsFromTop: 1000), target)
             var last = motion.hidden
             for frame in glide(velocity: velocity) {
-                let remaining = ScrollChromeMotion.glideDistance(velocity: frame.velocity, rate: 0.998)
+                let remaining = frame.step + ScrollChromeMotion.glideDistance(velocity: frame.velocity, rate: 0.998)
                 let coupling = ScrollChromeMotion.flickCoupling(from: motion.hidden, to: target, remaining: remaining)
                 XCTAssertLessThanOrEqual(coupling, ScrollChromeMotion.largestFlickCoupling)
                 motion.guide(by: frame.step * coupling)
@@ -226,8 +226,10 @@ final class ScrollChromeTests: XCTestCase {
     }
 
     func testFlickCouplingIsPointForPointWhenTheContentCarriesTheBarsAnyway() {
+        let margin = ScrollChromeMotion.flickArrivalMargin
         XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 0, to: 99, remaining: 500), 1)
-        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 0, to: 99, remaining: 50), 99.0 / 50, accuracy: 0.001)
+        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 0, to: 99, remaining: 50), 99 / (50 - margin), accuracy: 0.001)
+        XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 99, to: 0, remaining: -50), 99 / (50 - margin), accuracy: 0.001, "Up the feed too")
         XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 0, to: 99, remaining: 5), ScrollChromeMotion.largestFlickCoupling)
         XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 99, to: 99, remaining: 50), 0, "Already there")
         XCTAssertEqual(ScrollChromeMotion.flickCoupling(from: 40, to: 0, remaining: 50), 0, "The bars never move against the content")
