@@ -426,6 +426,13 @@ comes to the top, and it hides and comes back with the bars. Tap the title to se
 "Chapter 3 of 12 · 42%" with a progress bar (in a book without chapters, the share of the book).
 It goes away after 3 seconds or when the feed moves on. No other post carries a chapter row, and the grey line under a post's title leaves the chapter out (it keeps the percent on a chapter's first post and the part number).
 
+**Where you were.** One book mode opens with the post that was at the top of your screen when
+you left, and earlier posts of the chapter still load above it, as before. A faint grey bar
+(3 pt, thicker than the 1 pt divider between posts) sits on top of that post: posts above the
+bar are ones you scrolled past; the post below it is where you were. The bar does not show when
+nothing sits above that post, and it moves only when the feed is built again (a mode switch, a
+relaunch, pull to refresh). VoiceOver reads "You were here." on that post.
+
 ### Mix filters
 
 Mix leaves out books that are hidden, snoozed (until the snooze ends) or finished, and picks

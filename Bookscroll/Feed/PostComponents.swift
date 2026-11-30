@@ -172,6 +172,16 @@ extension View {
 
 /// A one-point line in the theme's separator colour (X uses hairlines between posts).
 @MainActor
+/// One book mode: the faint bar on top of the post where the reader was when they left. A
+/// 3 pt band, so it reads apart from the 1 pt divider between posts.
+struct ResumeLine: View {
+    var body: some View {
+        Theme.secondaryText.opacity(0.14)
+            .frame(height: 3)
+            .accessibilityHidden(true)
+    }
+}
+
 struct ThemedDivider: View {
     var body: some View {
         Theme.separator
@@ -347,6 +357,8 @@ struct PostRow: View {
     /// Coloured bookmarks inside this post, as UTF-16 ranges of the post text.
     var bookmarkHighlights: [MarkerRange] = []
     let actions: PostActions
+    /// One book mode: a faint bar on top marks where the reader was when they left.
+    var showsResumeLine = false
 
     private var isBookmarked: Bool { bookmarkColor != nil }
 
@@ -417,6 +429,9 @@ struct PostRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if showsResumeLine {
+                ResumeLine()
+            }
             if let header = post.chapterHeader {
                 ChapterHeaderRow(title: header, isStart: post.startsChapter)
                 ThemedDivider()
@@ -855,6 +870,7 @@ struct PostRow: View {
 
     private var accessibilityText: String {
         var parts: [String] = []
+        if showsResumeLine { parts.append("You were here.") }
         if post.continuesThread { parts.append("Continues thread.") }
         if showsChapterStartLine { parts.append("New chapter: \(post.segment.chapter).") }
         parts.append("\(post.bookTitle), by \(post.bookAuthor).")

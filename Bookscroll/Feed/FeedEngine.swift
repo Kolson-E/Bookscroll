@@ -207,6 +207,16 @@ final class FeedEngine {
     /// Mix, shelves, reading list: the book whose split paragraph is not finished yet. Its
     /// next part comes next, so no other book comes between the parts of one paragraph.
     private var unfinishedParagraphBook: UUID?
+    /// One book mode: the first post of this build, which holds the reader's saved place (the
+    /// post that was at the top of the screen when they left).
+    private var resumePostID: String?
+
+    /// One book mode: the post that marks where the reader was, once earlier posts sit above it
+    /// (the feed draws a faint line on top of it). Nil while it is the first post, and in Mix.
+    var resumeLineID: String? {
+        guard let resumePostID, posts.first?.id != resumePostID, positionByID[resumePostID] != nil else { return nil }
+        return resumePostID
+    }
     /// Books whose last post was shown since the last `takeCompletedBooks()`.
     private var completedBooks: [UUID] = []
 
@@ -408,6 +418,7 @@ final class FeedEngine {
         exhausted = []
         emittedIDs = shownIDs
         isAtEnd = false
+        resumePostID = nil
         self.leadingBook = leadingBook
         unfinishedParagraphBook = nil
         loadMore()
@@ -590,6 +601,7 @@ final class FeedEngine {
         previousChapter[segment.bookID] = segment.chapter
         if case .single = mode {
             post.chapterInTitle = true
+            if posts.isEmpty { resumePostID = post.id }
             if let lastIndex = posts.indices.last,
                posts[lastIndex].bookID == segment.bookID,
                posts[lastIndex].segment.charEnd == segment.charStart,

@@ -178,7 +178,8 @@ struct FeedView: View {
                         bookmarkColor: app.marks.bookmarkColor(post),
                         highlights: app.marks.highlightRanges(for: post),
                         bookmarkHighlights: app.marks.bookmarkHighlights(for: post),
-                        actions: app.actions(for: post)
+                        actions: app.actions(for: post),
+                        showsResumeLine: post.id == feed.resumeLineID
                     )
                     .onAppear { feed.postAppeared(post.id) }
                     // Reading stats: how long the post is on screen (see `ReadingExposure`).

@@ -29,6 +29,7 @@ final class FeedEngineTests: XCTestCase {
         var refreshed = false
         var guardCounter = 0
         engine.loadMore()
+        XCTAssertNil(engine.resumeLineID, "Mix has no \"you were here\" line")
         while !(engine.isAtEnd && engine.posts.allSatisfy { shownOverSession.contains($0.id) }) {
             guardCounter += 1
             XCTAssertLessThan(guardCounter, 1000, "Feed stalled")
@@ -235,10 +236,12 @@ final class FeedEngineTests: XCTestCase {
 
         // One page of earlier posts goes above, in book order, joined to the old first post.
         let oldFirstID = try XCTUnwrap(engine.posts.first?.id)
+        XCTAssertNil(engine.resumeLineID, "No line while the saved place is the first post")
         XCTAssertEqual(engine.loadEarlier(), FeedEngine.pageSize)
         XCTAssertEqual(engine.posts.prefix(31).map(\.segment.index), Array(15...45))
         XCTAssertEqual(engine.posts[30].id, oldFirstID)
         XCTAssertEqual(engine.index(ofPost: oldFirstID), 30)
+        XCTAssertEqual(engine.resumeLineID, oldFirstID, "The line sits on the saved place, with the scrolled-past posts above it")
 
         // Scrolling back over them does not move the place back or count reading again.
         XCTAssertEqual(engine.markShown(through: engine.posts[0].id), [:])

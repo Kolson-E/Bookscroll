@@ -15,6 +15,8 @@ final class FeedViewModel {
 
     private(set) var posts: [FeedPost] = []
     private(set) var isAtEnd = false
+    /// One book mode: the post with the "you were here" line on top (`FeedEngine.resumeLineID`).
+    private(set) var resumeLineID: String?
     private(set) var books: [FeedBook] = []
     private(set) var style: PostStyle = .paragraph
     private(set) var mode: FeedMode = .mix
@@ -354,6 +356,7 @@ final class FeedViewModel {
         let new = engine.posts.filter { !preparedIDs.contains($0.id) }
         posts = engine.posts
         isAtEnd = engine.isAtEnd
+        if resumeLineID != engine.resumeLineID { resumeLineID = engine.resumeLineID }
         prepareLayout(of: new)
         prepareImages(of: new)
     }
