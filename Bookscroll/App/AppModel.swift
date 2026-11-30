@@ -236,6 +236,10 @@ final class AppModel {
     var lookUpPost: FeedPost?
     private(set) var libraryVersion = 0
     var errorMessage: String?
+    /// Books being imported into the reading list (Import Books in Order); nil when none.
+    var readingListImport: ReadingListImportProgress?
+    /// What the last reading list import could not do, shown in the reading list.
+    var readingListImportNote: String?
 
     let container: ModelContainer
     /// Reads the library off the main thread (Saved, search, widgets, Spotlight, reader).

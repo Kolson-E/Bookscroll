@@ -47,6 +47,9 @@ final class ImportManager {
     }
 
     @ObservationIgnored private var queue: [(id: UUID, source: Source)] = []
+    /// Called when a job ends: the book's id (also the library's copy of a duplicate), or nil
+    /// when the file could not be imported.
+    @ObservationIgnored private var completions: [UUID: (UUID?) -> Void] = [:]
     @ObservationIgnored private var isRunning = false
     /// More files wait after the one being imported.
     var hasQueuedWork: Bool { !queue.isEmpty }
@@ -59,12 +62,13 @@ final class ImportManager {
         self.container = container
     }
 
-    func enqueue(_ urls: [URL], scope: URL? = nil, skipsDuplicates: Bool = false) {
+    func enqueue(_ urls: [URL], scope: URL? = nil, skipsDuplicates: Bool = false, completion: ((Int, UUID?) -> Void)? = nil) {
         guard !urls.isEmpty else { return }
-        for url in urls {
+        for (index, url) in urls.enumerated() {
             let job = Job(fileName: url.lastPathComponent)
             jobs.append(job)
             queue.append((job.id, .file(url, scope: scope, skipsDuplicates: skipsDuplicates)))
+            if let completion { completions[job.id] = { completion(index, $0) } }
         }
         start()
     }
@@ -148,15 +152,22 @@ final class ImportManager {
                 }
             }.value
 
+            let completion = completions.removeValue(forKey: jobID)
             switch result {
             case let .success(newID):
+                completion?(newID)
                 jobs.removeAll { $0.id == jobID }
                 if case let .replacement(_, oldID) = source { onReplaced?(oldID, newID) }
                 onImported?()
             case let .failure(error):
-                if skipsDuplicates, case .duplicate = error as? BookImportError {
-                    jobs.removeAll { $0.id == jobID }
-                    continue
+                if case let .duplicate(_, existingID) = error as? BookImportError {
+                    completion?(existingID)
+                    if skipsDuplicates {
+                        jobs.removeAll { $0.id == jobID }
+                        continue
+                    }
+                } else {
+                    completion?(nil)
                 }
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 update(jobID) { $0.status = .failed(message) }

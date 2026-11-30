@@ -770,6 +770,35 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertTrue(app.buttons["shelves.readingList"].waitForExistence(timeout: 5), "The Shelves tab opens the reading list")
     }
 
+    func testPasteAListMakesSetsFromLibraryBooks() {
+        let app = launch(sampleBooks: true)
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        openToolbarMenu(app, "Feed mode", choice: "Reading list").tap()
+        let paste = app.buttons["readingList.paste"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), "The reading list offers Paste a List")
+        XCTAssertTrue(app.buttons["readingList.importFolder"].exists, "and Import Books in Order")
+        paste.tap()
+
+        let text = app.textViews["pasteList.text"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("1. harbour notes\n2. The Stone Bridge by Ada Lane\n3. Moby Dick")
+        let add = app.buttons["pasteList.add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        waitForLabel(add, "Add 2 Books")
+        XCTAssertTrue(app.descendants(matching: .any)["pasteList.notFound"].exists, "A title not in the library is shown")
+        screenshot("32b-paste-a-list")
+        add.tap()
+
+        XCTAssertTrue(app.buttons["readingList.addSet"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Set 1"].exists)
+        XCTAssertTrue(app.staticTexts["Set 2"].exists)
+        XCTAssertFalse(app.staticTexts["Set 3"].exists, "The missing book makes no set")
+        let books = app.descendants(matching: .any).matching(identifier: "readingList.book")
+        XCTAssertTrue(books.firstMatch.label.hasPrefix("Harbour Notes"), "The order of the lines: \(books.firstMatch.label)")
+        XCTAssertTrue(books.matching(NSPredicate(format: "label BEGINSWITH %@", firstTitle)).firstMatch.exists)
+    }
+
     func testChooseBooksMixesOnlyTheChosenBooks() {
         let app = launch(sampleBooks: true)
         XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
@@ -813,6 +842,11 @@ final class BookscrollUITests: XCTestCase {
 
     private func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 5) {
         let match = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
+        wait(for: [match], timeout: timeout)
+    }
+
+    private func waitForLabel(_ element: XCUIElement, _ label: String, timeout: TimeInterval = 5) {
+        let match = expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: element)
         wait(for: [match], timeout: timeout)
     }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The reading list: sets of books in order. The feed (Reading list mode) mixes the books of
 /// the current set; the next set starts when every book in it is finished.
@@ -15,6 +16,8 @@ struct ReadingListView: View {
     @State private var newName = ""
     @State private var deleting: ReadingSet?
     @State private var isConfirmingClear = false
+    @State private var isPickingBooks = false
+    @State private var isPasting = false
 
     private struct SetEdit: Identifiable {
         let id = UUID()
@@ -74,6 +77,7 @@ struct ReadingListView: View {
                     }
                     .listRowBackground(Theme.secondaryBackground)
                 }
+                importStatus
                 Section {
                     Button {
                         editing = SetEdit(setID: nil, title: String(localized: "Set \(sets.count + 1)"), initial: [])
@@ -81,6 +85,20 @@ struct ReadingListView: View {
                         Label("Add a Set", systemImage: "plus.circle.fill")
                     }
                     .accessibilityIdentifier("readingList.addSet")
+                    Button {
+                        isPickingBooks = true
+                    } label: {
+                        Label("Import Books in Order\u{2026}", systemImage: "folder.badge.plus")
+                    }
+                    .accessibilityHint("Pick a folder or book files. Each book becomes a set, in name order; each subfolder becomes one set.")
+                    .accessibilityIdentifier("readingList.importFolder")
+                    Button {
+                        isPasting = true
+                    } label: {
+                        Label("Paste a List\u{2026}", systemImage: "list.clipboard")
+                    }
+                    .accessibilityHint("Turns a list of titles into sets of books from your library")
+                    .accessibilityIdentifier("readingList.paste")
                 } footer: {
                     if !sets.isEmpty {
                         Text("Hold and drag a book to change its order. Swipe a book to mark it finished or take it out. Scrolling past a book's last post in the feed marks it finished.")
@@ -96,6 +114,20 @@ struct ReadingListView: View {
             .themedNavigationBar()
             .toolbar { toolbar }
             .safeAreaInset(edge: .bottom) { bottomBar }
+            .fileImporter(
+                isPresented: $isPickingBooks,
+                allowedContentTypes: [.folder] + BookFormat.importableTypes,
+                allowsMultipleSelection: true
+            ) { result in
+                switch result {
+                case let .success(urls): app.importReadingList(urls)
+                case let .failure(error): app.readingListImportNote = error.localizedDescription
+                }
+            }
+            .sheet(isPresented: $isPasting) {
+                PasteReadingListSheet()
+                    .environment(app)
+            }
             .sheet(item: $editing) { edit in
                 ChooseFeedBooksSheet(
                     initial: edit.initial,
@@ -135,6 +167,44 @@ struct ReadingListView: View {
             }
         }
         .tint(Theme.accent)
+    }
+
+    /// Import Books in Order: its progress, then anything it could not add.
+    @ViewBuilder
+    private var importStatus: some View {
+        if let progress = app.readingListImport {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Adding books: \(progress.done) of \(progress.total)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.primaryText)
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                }
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("readingList.importProgress")
+            }
+            .listRowBackground(Theme.secondaryBackground)
+        } else if let note = app.readingListImportNote {
+            Section {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(note)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondaryText)
+                    Spacer(minLength: 0)
+                    Button {
+                        app.readingListImportNote = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.secondaryText)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Dismiss")
+                }
+            }
+            .listRowBackground(Theme.secondaryBackground)
+        }
     }
 
     private func bookRow(_ book: Book, in set: ReadingSet) -> some View {

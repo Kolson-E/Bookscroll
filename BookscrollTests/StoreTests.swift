@@ -106,7 +106,9 @@ final class StoreTests: XCTestCase {
         let container = try Fixtures.makeContainer()
         try Fixtures.writeBook(title: "Twice", paragraphs: 15, into: ModelContext(container))
         XCTAssertThrowsError(try Fixtures.writeBook(title: "Twice", paragraphs: 15, into: ModelContext(container))) { error in
-            XCTAssertEqual(error as? BookImportError, .duplicate("Twice"))
+            guard case let .duplicate(title, existingID) = error as? BookImportError else { return XCTFail("Not a duplicate: \(error)") }
+            XCTAssertEqual(title, "Twice")
+            XCTAssertNotNil(existingID, "The error names the book already in the library")
             XCTAssertEqual((error as? LocalizedError)?.errorDescription, "\u{201C}Twice\u{201D} is already in your library.")
         }
         // Same title, different text: a different book.

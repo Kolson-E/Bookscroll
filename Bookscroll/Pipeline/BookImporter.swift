@@ -193,8 +193,8 @@ enum BookWriter {
         let descriptor = FetchDescriptor<Book>(predicate: #Predicate {
             $0.title == title && $0.author == author && $0.totalCharacters == total && $0.deletionPending == false
         })
-        if try context.fetch(descriptor).contains(where: { $0.id != except }) {
-            throw BookImportError.duplicate(title)
+        if let existing = try context.fetch(descriptor).first(where: { $0.id != except }) {
+            throw BookImportError.duplicate(title, existingID: existing.id)
         }
     }
 

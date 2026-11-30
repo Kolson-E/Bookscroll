@@ -102,6 +102,34 @@ final class ReadingListStore {
         save(all)
     }
 
+    /// Adds `newSets` after the current sets, or in their place with `replacing`. Their books
+    /// leave the sets they were in.
+    func addSets(_ newSets: [ReadingSet], replacing: Bool) {
+        let incoming = Set(newSets.flatMap(\.bookIDs))
+        var all: [ReadingSet] = replacing ? [] : sets.map { existing in
+            var copy = existing
+            copy.bookIDs.removeAll { incoming.contains($0) }
+            return copy
+        }
+        all += newSets.map { set in
+            var copy = set
+            copy.name = set.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return copy
+        }
+        save(all)
+    }
+
+    /// Adds `bookID` at the end of the set `setID`, or as a new set named `name` when that set
+    /// is gone (or nil). Returns the set's id.
+    @discardableResult
+    func append(_ bookID: UUID, toSet setID: UUID?, name: String) -> UUID? {
+        if let setID, let set = set(id: setID) {
+            setBooks(set.bookIDs.filter { $0 != bookID } + [bookID], of: setID)
+            return setID
+        }
+        return addSet(name: name, bookIDs: [bookID])
+    }
+
     func rename(_ setID: UUID, to name: String) {
         save(sets.map { existing in
             var copy = existing

@@ -456,6 +456,31 @@ not finished in the Library or the reading list. Sets can be renamed, moved up o
 changed or deleted; books can be reordered or taken out. A book is in one set only. The
 reading list is in backups (`Shelves/ReadingList.swift`, `ReadingListView.swift`).
 
+Two ways to fill the reading list at once (`Shelves/ReadingListImport.swift`):
+
+- **Import Books in Order…** Pick a folder (or several books and folders) in Files. Each book
+  is imported (a book already in the library is used as it is) and joins the list as soon as
+  it is in, so the list fills in order:
+  - a book file directly in the folder is its own set; the sets follow one another;
+  - a subfolder is one set named after it, whose books are read together;
+  - order is by name as Files sorts it, so number the names ("01 Dune.epub", "02 Emma.epub";
+    "2" comes before "10" either way).
+
+  Files that cannot be imported are named in the reading list; the Library tab says why.
+- **Paste a List…** Paste or type titles; the preview shows the library book each line matched
+  before anything changes. One book per line, in reading order (each line is a set); " | "
+  between books puts them in one set; a line starting with "#" names a set, and the lines
+  under it, up to an empty line, are its books. List numbers and bullets are ignored. Case,
+  accents, apostrophes, a leading "The" and subtitles do not matter; "Title by Author" tells
+  books of the same name apart. Lines with no match are shown and left out. The new sets go
+  after the current ones, or in place of the reading list.
+
+      1. Dune by Frank Herbert
+      2. The Hobbit | The Silmarillion
+      # Summer
+      Emma
+      Persuasion
+
 As on X, the tab bar is solid in the theme's background (black on Night, white on Light) with
 a hairline on top, not iOS's grey blur. Its tabs are icons only, with no names under them (VoiceOver
 still reads the names): Feed (house), Library (books), Shelves (stack), Saved (bookmark) and
@@ -764,6 +789,7 @@ property is named `passagesOnly` because that is what it means.
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |
 | Bars that hide on scroll: point-for-point movement, ends, jumps ignored, flicks that bring the bars to their end as the content stops (never turning back), the ease carrying the finger's speed, 20,000 random scrolls, the ease at 30/60/120 fps (gentle start, no overshoot, no turning back, no jumps, exact end), smooth flick frames with layout count and sudden ones do not | `ScrollChromeTests.swift` |
 | Reading list: sets read in order, finished books and done sets skipped, scrolling past a book's last post finishes it, set order and one set per book, statuses, backups | `ReadingListTests.swift` |
+| Import Books in Order (name order, subfolders as sets, books already in the library, an end-to-end import) and Paste a List (parsing, title matching) | `ReadingListImportTests.swift` |
 | Library sort and filter, title and author filing, finished books and Mix, language detection, cover storage and cache, EPUB covers (declared or from the cover page) and PDF covers, file facts, edit details, avatar photos, shelves and the shelf feed | `LibraryTests.swift` |
 
 `BookscrollUITests` (XCUITest, 30 tests) drive the app on a simulator with a seeded in-memory

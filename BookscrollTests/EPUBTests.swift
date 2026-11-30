@@ -247,7 +247,9 @@ final class EPUBTests: XCTestCase {
 
         // The same book again is rejected as a duplicate.
         XCTAssertThrowsError(try BookImporter.importBook(at: url, into: container)) { error in
-            XCTAssertEqual(error as? BookImportError, .duplicate("The Harbour Tales"))
+            guard case let .duplicate(title, existingID) = error as? BookImportError else { return XCTFail("Not a duplicate: \(error)") }
+            XCTAssertEqual(title, "The Harbour Tales")
+            XCTAssertNotNil(existingID, "The error names the book already in the library")
         }
 
         // A different book gets its own keys and does not collide.
