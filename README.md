@@ -349,10 +349,11 @@ it crosses.
 
 The post layout follows X: avatar, bold title with the author in grey, the chapter,
 and the text. The percent shows only on the first post of a chapter ("Book 1 · 0%"); later posts
-show the chapter name only. To save space there is no action bar under the text: the bookmark sits beside
-"⋯" at the top right, and read in context and share sit under the avatar. X's typeface
+show the chapter name only. To save space there is no action bar under the text: bookmark, read in context, share
+and "⋯" sit close together in one row at the top right, and nothing sits under the avatar, so a
+short post is only as tall as its text. X's typeface
 (Chirp) belongs to X and cannot be bundled, so posts use the system font (SF Pro) with x.com's
-proportions: the title (bold), author (grey) and text share one size, lines are 1.25 times the
+proportions: the author (grey) and text share one size, the title (bold) is 1 pt larger, lines are 1.25 times the
 text size, and the chapter line is 13/15 of the text size. **Post text size** sets that size in
 points: type a number or use − and +, in steps of 0.5 (10 to 40). The default, 16.5 pt, comes
 from an iPhone screenshot of the X app: its post glyphs are 45 px tall at 3x where SF Pro at

@@ -334,8 +334,8 @@ private struct PostTapGestures: ViewModifier {
 }
 
 /// One timeline post in X's layout: avatar, bold title with the author in grey, chapter and
-/// progress, and the text. The bookmark sits beside "⋯" at the top right; read in context and
-/// share sit under the avatar, so there is no action bar under the text. A bookmark with a
+/// progress, and the text. Bookmark, read in context, share and "⋯" sit in one row at the top
+/// right, so there is no action bar under the text and nothing under the avatar. A bookmark with a
 /// colour highlights the text in it. Focus mode shows the text only.
 @MainActor
 struct PostRow: View {
@@ -371,17 +371,18 @@ struct PostRow: View {
     /// "Show more" appears when the text would fill more than this share of the screen height.
     /// The limit is screen space, not lines: a larger text size shows fewer lines.
     private static let collapsedScreenShare: CGFloat = 0.5
-    /// Room kept free at the right of the title line for the bookmark and "⋯" buttons.
-    private static let topTrailingInset: CGFloat = 80
-    /// Height of one button under the avatar (the minimum touch target).
-    private static let columnButtonHeight: CGFloat = 44
+    /// Width of each button in the top-right row. Narrower than 44 pt so the four icons sit
+    /// close together; each target is still 44 pt tall.
+    private static let rowButtonWidth: CGFloat = 30
+    /// The row reaches this far past the post's padding, so the last icon lines up with the edge.
+    private static let rowOutset: CGFloat = 8
+    /// Room kept free at the right of the title line for the four buttons.
+    private static let topTrailingInset: CGFloat = rowButtonWidth * 4 - rowOutset + 4
     /// The colour bubble closes by itself after this many seconds.
     /// The colour bubble closes by itself after this time. UI tests on a slow runner get
     /// longer, so a test's tap outside the bubble is not raced by this timer.
     private static let bubbleSeconds: UInt64 =
         ProcessInfo.processInfo.arguments.contains("-UITestInMemoryStore") ? 30 : 5
-    /// Gap between the avatar and the first button under it.
-    private static let columnGap: CGFloat = 4
 
     /// The text has more lines than the collapsed post shows. The lines are counted once per
     /// text, width and font (`PostTextMeasure`), instead of laying out a hidden full copy.
@@ -431,15 +432,12 @@ struct PostRow: View {
     private var content: some View {
         HStack(alignment: .top, spacing: isCompact ? 8 : 12) {
             if !focusMode {
-                VStack(spacing: 0) {
-                    Button(action: actions.open) {
-                        AvatarView(title: post.bookTitle, author: post.bookAuthor, size: avatarSize, textStyle: .title3, bookID: post.bookID)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Read \(post.bookTitle) in context")
-                    .padding(.bottom, Self.columnGap)
-                    avatarColumnButtons
+                // Only the avatar: no buttons under it, so a short post is only as tall as its text.
+                Button(action: actions.open) {
+                    AvatarView(title: post.bookTitle, author: post.bookAuthor, size: avatarSize, textStyle: .title3, bookID: post.bookID)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Read \(post.bookTitle) in context")
                 .frame(width: avatarSize)
             }
 
@@ -644,23 +642,23 @@ struct PostRow: View {
             Image(systemName: "ellipsis")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondaryText)
-                .frame(width: 44, height: 44)
+                .frame(width: Self.rowButtonWidth, height: 44)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("More options for \(post.bookTitle)")
         .accessibilityIdentifier("post.more")
     }
 
-    /// Bookmark beside X's "⋯" menu at the top right of the post. The colour bubble is a
-    /// popover from the bookmark: a tap outside it only closes it (the system keeps that tap
-    /// from reaching the post or the tab bar behind it).
+    /// Bookmark, read in context, share and X's "⋯" menu in one row at the top right of the
+    /// post. The colour bubble is a popover from the bookmark: a tap outside it only closes it
+    /// (the system keeps that tap from reaching the post or the tab bar behind it).
     private var topTrailingButtons: some View {
         HStack(spacing: 0) {
             Button(action: bookmarkTapped) {
                 Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
                     .font(.subheadline)
                     .foregroundStyle(isBookmarked ? Theme.bookmarkIcon(bookmarkColor ?? .noHighlight) : Theme.secondaryText)
-                    .frame(width: 44, height: 44)
+                    .frame(width: Self.rowButtonWidth, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
@@ -672,9 +670,11 @@ struct PostRow: View {
                     .presentationCompactAdaptation(.popover)
                     .presentationBackground(Theme.secondaryBackground)
             }
+            readButton
+            shareMenu
             moreMenu
         }
-        .offset(x: 12, y: -12)
+        .offset(x: Self.rowOutset, y: -12)
         .task(id: showsColorBubble) {
             guard showsColorBubble else { return }
             try? await Task.sleep(nanoseconds: Self.bubbleSeconds * 1_000_000_000)
@@ -757,9 +757,10 @@ struct PostRow: View {
         }
     }
 
+    /// The book's title: a point larger than the post text, so it stands out from it.
     private var titleText: some View {
         Text(post.bookTitle)
-            .font(settings.postTypeface.font(size: textSize, bold: true))
+            .font(settings.postTypeface.font(size: textSize + 1, bold: true))
             .foregroundStyle(Theme.primaryText)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -814,18 +815,19 @@ struct PostRow: View {
             )
     }
 
-    /// Read in context and share, one above the other under the avatar. Each is a full
-    /// 44 pt touch target; the column is as wide as the avatar and the targets reach a little
-    /// past it.
-    private var avatarColumnButtons: some View {
-        VStack(spacing: 0) {
-            Button(action: actions.open) {
-                Image(systemName: "book")
-                    .foregroundStyle(Theme.secondaryText)
-                    .frame(width: 44, height: Self.columnButtonHeight)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Read in context")
+    private var readButton: some View {
+        Button(action: actions.open) {
+            Image(systemName: "book")
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondaryText)
+                .frame(width: Self.rowButtonWidth, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Read in context")
+    }
+
+    private var shareMenu: some View {
             Menu {
                 Button { actions.copy(false) } label: {
                     Label("Copy text", systemImage: "doc.on.doc")
@@ -842,15 +844,13 @@ struct PostRow: View {
                 }
             } label: {
                 Image(systemName: "square.and.arrow.up")
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
-                    .frame(width: 44, height: Self.columnButtonHeight)
+                    .frame(width: Self.rowButtonWidth, height: 44)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
             .accessibilityLabel("Share")
-        }
-        .font(.subheadline)
-        .buttonStyle(.borderless)
-        .frame(width: avatarSize)
     }
 
     private var accessibilityText: String {

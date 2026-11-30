@@ -40,6 +40,7 @@ struct ChapterPlace: Equatable {
 @MainActor
 struct ChapterTitleView: View {
     let feed: FeedViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsProgress = false
     @State private var hideTask: Task<Void, Never>?
 
@@ -52,7 +53,7 @@ struct ChapterTitleView: View {
         } label: {
             VStack(spacing: 2) {
                 Text(feed.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: titleSize, weight: .semibold))
                     .foregroundStyle(Theme.primaryText)
                     .lineLimit(1)
                 if showsProgress, let place {
@@ -87,6 +88,12 @@ struct ChapterTitleView: View {
         .accessibilityAddTraits(.isHeader)
         .onChange(of: feed.scrolledID) { setProgress(false) }
         .onDisappear { setProgress(false) }
+    }
+
+    /// Half a point larger than the post text (17 at the standard 16.5), at most 20 so the
+    /// two lines fit in the navigation bar.
+    private var titleSize: CGFloat {
+        min(PostTextSize.points(AppSettings.shared.postTextSize, dynamicTypeSize: dynamicTypeSize) + 0.5, 20)
     }
 
     private func accessibilityValue(_ place: ChapterPlace?) -> String {
