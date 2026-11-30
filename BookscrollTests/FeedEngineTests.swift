@@ -153,7 +153,8 @@ final class FeedEngineTests: XCTestCase {
         let engine = FeedEngine(source: library.source, books: [book], style: .paragraph, mode: .single(book.id), seed: 1)
         engine.loadMore()
         XCTAssertEqual(engine.posts.first?.segment.index, 17)
-        XCTAssertEqual(engine.posts.first?.chapterHeader, "Chapter 2", "The first post always shows its chapter")
+        XCTAssertNil(engine.posts.first?.chapterHeader, "Mid-chapter, no chapter row: the navigation bar shows the chapter")
+        XCTAssertTrue(engine.posts.allSatisfy { $0.chapterHeader == nil || $0.startsChapter }, "A chapter row only where a chapter begins")
     }
 
     func testJumpRestartsBookFromOffset() {
@@ -295,7 +296,7 @@ final class FeedEngineTests: XCTestCase {
         book.positionOffset = library.segmented[book.id]!.paragraphs[7].charStart
         let engine = FeedEngine(source: library.source, books: [book], style: .paragraph, mode: .single(book.id), seed: 1)
         engine.loadMore()
-        XCTAssertEqual(engine.posts.first?.chapterHeader, "Chapter 3", "The first post shows its chapter")
+        XCTAssertNil(engine.posts.first?.chapterHeader, "Mid-chapter, no chapter row")
         engine.loadEarlier()
         let posts = engine.posts
         XCTAssertEqual(posts.map(\.segment.index), Array(0..<12))

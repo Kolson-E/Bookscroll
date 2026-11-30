@@ -419,6 +419,12 @@ with "Show more". The limit is screen space, so a larger text size shows fewer l
 The first post of each chapter shows "New chapter · Chapter 3" in the accent colour (in One
 book mode, in the chapter row above it). Resuming in the middle of a chapter does not show it.
 
+In One book mode the navigation bar shows the book's title and, under it, the current chapter
+(the chapter of the post at the top of the screen). It stays the same until the next chapter
+comes to the top, and it hides and comes back with the bars. Tap the title to see your place:
+"Chapter 3 of 12 · 42%" with a progress bar (in a book without chapters, the share of the book).
+It goes away after 3 seconds or when the feed moves on. No other post carries a chapter row.
+
 ### Mix filters
 
 Mix leaves out books that are hidden, snoozed (until the snooze ends) or finished, and picks
@@ -429,7 +435,7 @@ opens on the book of the last post you had at the top, so a mode switch or a rel
 returns to the same place.
 
 In One book mode, consecutive posts from the same chapter form a thread, with no divider
-between them; a chapter change breaks the thread and shows a chapter row. One book mode
+between them; a new chapter breaks the thread and starts with its "New chapter" row. One book mode
 always gives the book in order: every post follows the one before it, with nothing skipped.
 In Mix mode and Saved, tapping a post (or its book button) opens it in context.
 

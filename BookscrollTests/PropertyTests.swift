@@ -579,6 +579,49 @@ final class PropertyTests: XCTestCase {
         }
     }
 
+    // MARK: Chapter under the title
+
+    /// One book mode's chapter line: the chapter that starts at or before the top post, and
+    /// a place in it from 0 to 1 that only grows while the reader stays in that chapter.
+    func testChapterPlaceRules() {
+        let chapters = [
+            ChapterEntry(title: "A", index: 0, charStart: 0),
+            ChapterEntry(title: "B", index: 4, charStart: 100),
+            ChapterEntry(title: "C", index: 9, charStart: 300),
+        ]
+        let place = ChapterPlace.at(offset: 150, chapters: chapters, total: 400, label: "B")
+        XCTAssertEqual(place, ChapterPlace(title: "B", number: 2, count: 3, fraction: 0.25))
+        XCTAssertEqual(place.progressText, "Chapter 2 of 3 \u{00B7} 25%")
+        XCTAssertEqual(ChapterPlace.at(offset: 350, chapters: chapters, total: 400, label: "C").fraction, 0.5)
+        let noTable = ChapterPlace.at(offset: 100, chapters: [], total: 400, label: "")
+        XCTAssertNil(noTable.title)
+        XCTAssertEqual(noTable.progressText, "25% of the book")
+
+        property("chapter place", cases: 1000) { rng in
+            var starts: [Int] = []
+            var next = Int.random(in: 0...50, using: &rng)
+            for _ in 0..<Int.random(in: 0...8, using: &rng) {
+                starts.append(next)
+                next += Int.random(in: 1...200, using: &rng)
+            }
+            let total = next + Int.random(in: 0...200, using: &rng)
+            let table = starts.enumerated().map { ChapterEntry(title: "Chapter \($0.offset + 1)", index: $0.offset, charStart: $0.element) }
+            var offset = 0
+            var last: ChapterPlace?
+            while offset < max(total, 1) {
+                let place = ChapterPlace.at(offset: offset, chapters: table, total: total, label: "")
+                XCTAssertTrue((0...1).contains(place.fraction), "fraction \(place.fraction)")
+                let expected = table.lastIndex { $0.charStart <= offset }
+                XCTAssertEqual(place.number, expected.map { $0 + 1 })
+                if let last, last.number == place.number {
+                    XCTAssertGreaterThanOrEqual(place.fraction, last.fraction, "The place went back within a chapter")
+                }
+                last = place
+                offset += Int.random(in: 1...40, using: &rng)
+            }
+        }
+    }
+
     // MARK: Text helpers and HTML
 
     /// One line: no line breaks or doubled spaces, no space at the ends, the same words, and

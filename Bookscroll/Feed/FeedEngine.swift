@@ -320,7 +320,7 @@ final class FeedEngine {
             if let last = added.indices.last, Self.continues(added[last], post) {
                 post.continuesThread = true
                 added[last].threadContinuesBelow = true
-            } else if !piece.segment.chapter.isEmpty {
+            } else if post.startsChapter {
                 post.chapterHeader = piece.segment.chapter
             }
             added.append(post)
@@ -332,7 +332,7 @@ final class FeedEngine {
         if let last = added.indices.last, Self.continues(added[last], oldFirst) {
             oldFirst.continuesThread = true
             added[last].threadContinuesBelow = true
-        } else if !oldFirst.segment.chapter.isEmpty {
+        } else if oldFirst.startsChapter {
             oldFirst.chapterHeader = oldFirst.segment.chapter
         }
         posts[0] = oldFirst
@@ -584,7 +584,8 @@ final class FeedEngine {
                posts[lastIndex].segment.chapter == segment.chapter {
                 post.continuesThread = true
                 posts[lastIndex].threadContinuesBelow = true
-            } else if !segment.chapter.isEmpty {
+            } else if post.startsChapter {
+                // Only where a chapter begins: the navigation bar shows the current chapter.
                 post.chapterHeader = segment.chapter
             }
         } else if piece.part > 1, let lastIndex = posts.indices.last,

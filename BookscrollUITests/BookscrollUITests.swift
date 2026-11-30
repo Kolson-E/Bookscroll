@@ -1048,6 +1048,15 @@ final class BookscrollUITests: XCTestCase {
         chapter.tap()
         XCTAssertTrue(element(app, labelBeginsWith: "Chapter: Chapter 3. New chapter begins.").waitForExistence(timeout: 5), "The feed opens at chapter 3")
 
+        // The title shows the current chapter; a tap shows the place in it.
+        let chapterTitle = app.descendants(matching: .any)["feed.chapterTitle"].firstMatch
+        XCTAssertTrue(chapterTitle.waitForExistence(timeout: 5), "The title shows the chapter")
+        waitForValue(chapterTitle, "Chapter: Chapter 3")
+        chapterTitle.tap()
+        let progress = expectation(for: NSPredicate(format: "value BEGINSWITH %@", "Chapter 3 of"), evaluatedWith: chapterTitle)
+        wait(for: [progress], timeout: 5)
+        screenshot("18b-chapter-progress")
+
         // Long press: the context peek and its menu.
         firstPost(app).press(forDuration: 1.2)
         let lookUp = menuChoice(app, "Look up a word")

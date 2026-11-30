@@ -123,6 +123,10 @@ struct FeedView: View {
             .themedNavigationBar()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { modeMenu }
+                if singleModeBookID != nil {
+                    // The book and its current chapter; a tap shows the place in the chapter.
+                    ToolbarItem(placement: .principal) { ChapterTitleView(feed: feed) }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if let id = singleModeBookID {
                         Button {

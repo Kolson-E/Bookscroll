@@ -52,6 +52,8 @@ final class FeedViewModel {
     @ObservationIgnored private var pendingTopBook: UUID?
     /// Top visible post, bound to the scroll view.
     var scrolledID: String?
+    /// One book mode: the book's chapters, for the chapter under the title.
+    private(set) var chapterTable: [ChapterEntry] = []
     /// Settings › "Scroll back through the book": One book mode loads earlier posts back to the
     /// start of the book, not only to the start of the chapter.
     @ObservationIgnored var scrollsBack: @MainActor () -> Bool = { AppSettings.shared.scrollBackInOneBook }
@@ -61,6 +63,17 @@ final class FeedViewModel {
         self.defaults = defaults
         self.prefetcher = SegmentPrefetcher(store: store)
         prefetcher.onPrefetched = { [weak self] batch in self?.prefetched(batch) }
+    }
+
+    /// One book mode: the chapter of the post at the top of the screen and the place in it.
+    var chapterPlace: ChapterPlace? {
+        guard case .single = mode else { return nil }
+        var top = posts.first
+        if let id = scrolledID, let index = engine?.index(ofPost: id), posts.indices.contains(index) {
+            top = posts[index]
+        }
+        guard let top else { return nil }
+        return ChapterPlace.at(offset: top.segment.charStart, chapters: chapterTable, total: top.bookTotalCharacters, label: top.segment.chapter)
     }
 
     var title: String {
@@ -311,6 +324,11 @@ final class FeedViewModel {
             mode = .mix
         }
         prefetcher.configure(mode: mode, books: books, style: style)
+        if case let .single(id) = mode {
+            chapterTable = store.chapters(bookID: id)
+        } else if !chapterTable.isEmpty {
+            chapterTable = []
+        }
         BookImageCache.shared.prefetchEntries(books.map(\.id))
         let engine = FeedEngine(
             source: prefetcher,
