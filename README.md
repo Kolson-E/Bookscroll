@@ -348,8 +348,8 @@ it crosses.
 ## Appearance
 
 The post layout follows X: avatar, bold title with the author in grey, the chapter,
-and the text. The percent shows only on the first post of a chapter ("Book 1 · 0%"); later posts
-show the chapter name only. To save space there is no action bar under the text: bookmark, read in context, share
+and the text. In Mix the percent shows only on the first post of a chapter ("Book 1 · 0%"); later posts
+show the chapter name only. One book posts show neither (the navigation bar has them). To save space there is no action bar under the text: bookmark, read in context, share
 and "⋯" sit close together in one row at the top right, and nothing sits under the avatar, so a
 short post is only as tall as its text. X's typeface
 (Chirp) belongs to X and cannot be bundled, so posts use the system font (SF Pro) with x.com's
@@ -424,7 +424,7 @@ In One book mode the navigation bar shows the book's title and, under it, the cu
 (the chapter of the post at the top of the screen). It stays the same until the next chapter
 comes to the top, and it hides and comes back with the bars. Tap the title to see your place:
 "Chapter 3 of 12 · 42%" with a progress bar (in a book without chapters, the share of the book).
-It goes away after 3 seconds or when the feed moves on. No other post carries a chapter row, and the grey line under a post's title leaves the chapter out (it keeps the percent on a chapter's first post and the part number).
+It goes away after 3 seconds or when the feed moves on. No other post carries a chapter row. A One book post shows no chapter and no percent: its top row holds only bookmark, book, share and "⋯", plus "1/3" on the parts of a split paragraph. Show the bars (scroll up) to see the chapter and your place.
 
 **Where you were.** One book mode opens with the post that was at the top of your screen when
 you left, and earlier posts of the chapter still load above it, as before. A faint grey bar

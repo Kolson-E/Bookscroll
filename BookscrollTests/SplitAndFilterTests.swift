@@ -106,7 +106,7 @@ final class SplitAndFilterTests: XCTestCase {
         for post in posts {
             XCTAssertLessThanOrEqual(TextUtils.wordCount(post.segment.text), 25)
             if post.partCount > 1 {
-                XCTAssertTrue(post.progressLine.hasSuffix("\(post.part)/\(post.partCount)"))
+                XCTAssertEqual(post.progressLine, "\(post.part)/\(post.partCount)", "One book mode: only the part number")
             }
         }
         // Parts of one paragraph form a thread in One book mode.

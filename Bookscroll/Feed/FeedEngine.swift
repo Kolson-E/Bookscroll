@@ -91,9 +91,12 @@ struct FeedPost: Identifiable, Equatable {
     /// "Chapter 3 · 42%", or "42%" when the book has no chapter labels, then "· 1/3" for parts.
     /// The grey line under the title: the chapter, the percent only on the first post of a
     /// chapter, and the part number of a split paragraph. Empty when there is nothing to show.
-    /// In One book mode the chapter is left out (the navigation bar shows it).
+    /// In One book mode only the part number ("1/3"): the navigation bar shows the chapter and
+    /// the place, so the post's top row stays clear for its buttons.
     var progressLine: String {
-        line(showingChapter: !chapterInTitle, showingPercent: startsChapter)
+        chapterInTitle
+            ? line(showingChapter: false, showingPercent: false)
+            : line(showingChapter: true, showingPercent: startsChapter)
     }
 
     /// The chapter, the percent and the part number, always (context peek).
@@ -101,11 +104,12 @@ struct FeedPost: Identifiable, Equatable {
         line(showingChapter: true, showingPercent: true)
     }
 
-    /// The first line of a post without its title line: never empty, so the text stays clear
-    /// of the buttons; in One book mode the percent and part, without the chapter.
+    /// The first line of a post without its title line, beside the buttons. Mix: the chapter
+    /// and percent. One book mode: only the part number, often empty (the row then holds only
+    /// the buttons).
     var leadLine: String {
-        if !progressLine.isEmpty { return progressLine }
-        return line(showingChapter: !chapterInTitle, showingPercent: true)
+        if chapterInTitle || !progressLine.isEmpty { return progressLine }
+        return line(showingChapter: true, showingPercent: true)
     }
 
     private func line(showingChapter: Bool, showingPercent: Bool) -> String {

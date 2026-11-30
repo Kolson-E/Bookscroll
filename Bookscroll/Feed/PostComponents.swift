@@ -524,9 +524,9 @@ struct PostRow: View {
                         .foregroundStyle(Theme.secondaryText)
                 }
             } else if !focusMode {
-                // No title line: the chapter line comes first, clear of the buttons at the
-                // right. It always has text (the percent when there is no chapter), so the post
-                // text never runs under the buttons.
+                // No title line: a row beside the buttons comes first, so the post text never
+                // runs under them. Mix: the chapter and percent. One book mode: only the part
+                // number of a split paragraph, else nothing but the buttons.
                 Text(post.leadLine)
                     .font(smallFont)
                     .foregroundStyle(Theme.secondaryText)
