@@ -423,7 +423,7 @@ In One book mode the navigation bar shows the book's title and, under it, the cu
 (the chapter of the post at the top of the screen). It stays the same until the next chapter
 comes to the top, and it hides and comes back with the bars. Tap the title to see your place:
 "Chapter 3 of 12 · 42%" with a progress bar (in a book without chapters, the share of the book).
-It goes away after 3 seconds or when the feed moves on. No other post carries a chapter row.
+It goes away after 3 seconds or when the feed moves on. No other post carries a chapter row, and the grey line under a post's title leaves the chapter out (it keeps the percent on a chapter's first post and the part number).
 
 ### Mix filters
 

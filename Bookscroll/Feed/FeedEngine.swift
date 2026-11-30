@@ -61,6 +61,8 @@ struct FeedPost: Identifiable, Equatable {
     let partCount: Int
     /// The first post of a chapter: the post shows a "New chapter" line.
     var startsChapter: Bool
+    /// One book mode: the navigation bar shows the chapter, so the post's grey line leaves it out.
+    var chapterInTitle = false
 
     static func makeID(bookID: UUID, style: PostStyle, index: Int, part: Int = 1, partCount: Int = 1) -> String {
         let base = "\(bookID.uuidString)|\(style.rawValue)|\(index)"
@@ -89,18 +91,26 @@ struct FeedPost: Identifiable, Equatable {
     /// "Chapter 3 · 42%", or "42%" when the book has no chapter labels, then "· 1/3" for parts.
     /// The grey line under the title: the chapter, the percent only on the first post of a
     /// chapter, and the part number of a split paragraph. Empty when there is nothing to show.
+    /// In One book mode the chapter is left out (the navigation bar shows it).
     var progressLine: String {
-        line(showingPercent: startsChapter)
+        line(showingChapter: !chapterInTitle, showingPercent: startsChapter)
     }
 
     /// The chapter, the percent and the part number, always (context peek).
     var fullProgressLine: String {
-        line(showingPercent: true)
+        line(showingChapter: true, showingPercent: true)
     }
 
-    private func line(showingPercent: Bool) -> String {
+    /// The first line of a post without its title line: never empty, so the text stays clear
+    /// of the buttons; in One book mode the percent and part, without the chapter.
+    var leadLine: String {
+        if !progressLine.isEmpty { return progressLine }
+        return line(showingChapter: !chapterInTitle, showingPercent: true)
+    }
+
+    private func line(showingChapter: Bool, showingPercent: Bool) -> String {
         var parts: [String] = []
-        if !segment.chapter.isEmpty { parts.append(segment.chapter) }
+        if showingChapter && !segment.chapter.isEmpty { parts.append(segment.chapter) }
         if showingPercent { parts.append("\(percent)%") }
         if partCount > 1 { parts.append("\(part)/\(partCount)") }
         return parts.joined(separator: " \u{00B7} ")
@@ -312,6 +322,7 @@ final class FeedEngine {
         var added: [FeedPost] = []
         for piece in pieces {
             var post = FeedPost(segment: piece.segment, book: book, showsThreadButton: false, part: piece.part, partCount: piece.partCount)
+            post.chapterInTitle = true
             if piece.part == 1 {
                 post.startsChapter = !piece.segment.chapter.isEmpty && piece.segment.chapter != previous
                     && (previous != nil || piece.segment.index == 0)
@@ -578,6 +589,7 @@ final class FeedEngine {
         }
         previousChapter[segment.bookID] = segment.chapter
         if case .single = mode {
+            post.chapterInTitle = true
             if let lastIndex = posts.indices.last,
                posts[lastIndex].bookID == segment.bookID,
                posts[lastIndex].segment.charEnd == segment.charStart,

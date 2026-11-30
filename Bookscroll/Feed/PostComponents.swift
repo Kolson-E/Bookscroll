@@ -514,7 +514,7 @@ struct PostRow: View {
                 // No title line: the chapter line comes first, clear of the buttons at the
                 // right. It always has text (the percent when there is no chapter), so the post
                 // text never runs under the buttons.
-                Text(post.progressLine.isEmpty ? post.fullProgressLine : post.progressLine)
+                Text(post.leadLine)
                     .font(smallFont)
                     .foregroundStyle(Theme.secondaryText)
                     .lineLimit(1)
@@ -858,7 +858,7 @@ struct PostRow: View {
         if post.continuesThread { parts.append("Continues thread.") }
         if showsChapterStartLine { parts.append("New chapter: \(post.segment.chapter).") }
         parts.append("\(post.bookTitle), by \(post.bookAuthor).")
-        if !post.segment.chapter.isEmpty { parts.append("\(post.segment.chapter).") }
+        if !post.segment.chapter.isEmpty && !post.chapterInTitle { parts.append("\(post.segment.chapter).") }
         parts.append("\(post.percent) percent.")
         if post.partCount > 1 { parts.append("Part \(post.part) of \(post.partCount).") }
         if let bookmarkColor {

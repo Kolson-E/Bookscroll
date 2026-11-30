@@ -207,6 +207,16 @@ final class FeedEngineTests: XCTestCase {
         XCTAssertEqual(middle.progressLine, "Chapter 2", "No percent inside a chapter")
         XCTAssertEqual(middle.fullProgressLine, "Chapter 2 \u{00B7} \(TextUtils.percent(middle.segment.charStart, of: total))%")
         XCTAssertEqual(ShareFormatter.quote(start), "\u{201C}\(start.segment.text)\u{201D}\n\nBook 0 by Author 1")
+
+        // One book mode: the navigation bar shows the chapter, so posts leave it out.
+        let single = FeedEngine(source: library.source, books: library.books, style: .paragraph, mode: .single(library.books[0].id), seed: 2)
+        single.loadMore()
+        XCTAssertEqual(single.posts.first?.progressLine, "0%")
+        XCTAssertTrue(single.posts.allSatisfy { !$0.progressLine.contains("Chapter") && !$0.leadLine.contains("Chapter") }, "No chapter on a post")
+        let inside = try XCTUnwrap(single.posts.first { !$0.startsChapter })
+        XCTAssertEqual(inside.progressLine, "", "Nothing under the title inside a chapter")
+        XCTAssertEqual(inside.leadLine, "\(inside.percent)%")
+        XCTAssertTrue(inside.fullProgressLine.hasPrefix("Chapter"), "The peek still names the chapter")
     }
 
     // MARK: Scroll back through the book
