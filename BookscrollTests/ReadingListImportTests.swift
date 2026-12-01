@@ -27,7 +27,8 @@ final class ReadingListImportTests: XCTestCase {
         XCTAssertEqual(steps[2].files.map(\.lastPathComponent), ["10 Middlemarch.pdf"])
         XCTAssertEqual(steps[3].files.map(\.lastPathComponent), ["Walden.txt"], "Any depth joins its top subfolder")
         XCTAssertTrue(steps.allSatisfy { $0.scope == root })
-        XCTAssertTrue(ReadingListImport.steps(folder: root, files: [URL(fileURLWithPath: "/Elsewhere/a.epub")]).isEmpty)
+        XCTAssertEqual(ReadingListImport.steps(folder: root, files: [URL(fileURLWithPath: "/Elsewhere/a.epub")]).flatMap(\.files).map(\.lastPathComponent),
+                       ["a.epub"], "A file the scan gave is never dropped")
     }
 
     func testSeveralPickedItemsAreOrderedByName() {

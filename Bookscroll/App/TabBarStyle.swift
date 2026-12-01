@@ -77,8 +77,11 @@ final class TabBarStyleView: UIView {
     }
 
     /// Without a title iOS leaves the icon where it sits above a title, near the top of the
-    /// button. Each icon is moved by the distance between its centre and its place: the
-    /// button's centre, `iconDrop` lower.
+    /// button. Each icon is put in the middle of its button: its insets are cleared, its place
+    /// is measured, and the insets are set to the distance. The insets are set from zero each
+    /// time, never added to, so a layout that ignores them cannot make them grow. The icon
+    /// image itself has `iconDrop` of clear space at the top (see `image`), which puts the
+    /// drawn icon that much below the middle.
     private func centreIcons(in tabBar: UITabBar) {
         tabBar.layoutIfNeeded()
         // The buttons are not always direct subviews (iOS 18 puts them in a container), so they
@@ -86,20 +89,24 @@ final class TabBarStyleView: UIView {
         let buttons = Self.tabButtons(in: tabBar)
             .sorted { $0.convert($0.bounds, to: tabBar).minX < $1.convert($1.bounds, to: tabBar).minX }
         guard let items = tabBar.items, buttons.count == items.count else { return }
-        var moved = false
         for (button, item) in zip(buttons, items) {
+            let applied = item.imageInsets
+            if applied != .zero {
+                item.imageInsets = .zero
+                button.setNeedsLayout()
+            }
             button.layoutIfNeeded()
-            guard let imageView = Self.firstImageView(in: button), imageView.bounds.height > 0 else { continue }
+            guard let imageView = Self.firstImageView(in: button), imageView.bounds.height > 0 else {
+                item.imageInsets = applied
+                continue
+            }
             let frame = imageView.convert(imageView.bounds, to: button)
-            let shift = ((button.bounds.midY + Self.iconDrop - frame.midY) * 2).rounded() / 2
-            guard abs(shift) >= 0.5 else { continue }
-            var insets = item.imageInsets
-            insets.top += shift
-            insets.bottom -= shift
+            let shift = ((button.bounds.midY - frame.midY) * 2).rounded() / 2
+            let insets = abs(shift) >= 0.5 ? UIEdgeInsets(top: shift, left: 0, bottom: -shift, right: 0) : .zero
             item.imageInsets = insets
-            moved = true
+            if insets != applied { button.setNeedsLayout() }
         }
-        if moved { tabBar.setNeedsLayout() }
+        tabBar.setNeedsLayout()
     }
 
     /// The tab buttons: controls under the bar that show an icon, not nested in one another.
@@ -123,9 +130,28 @@ final class TabBarStyleView: UIView {
         return nil
     }
 
-    private static func image(_ name: String, color: UIColor) -> UIImage? {
-        UIImage(systemName: name, withConfiguration: symbolConfiguration)?
-            .withTintColor(color, renderingMode: .alwaysOriginal)
+    /// The icon drawn at its size, in the colour, into a picture with `iconDrop` × 2 of clear
+    /// space at the top: centred in its button, the icon sits `iconDrop` below the middle.
+    /// A picture, not a symbol, so iOS cannot draw it at its own symbol size (iOS 26 does).
+    static func image(_ name: String, color: UIColor) -> UIImage? {
+        let key = "\(name) \(color.cgColor.components ?? [])"
+        if let cached = pictures[key] { return cached }
+        let picture = makeImage(name, color: color)
+        pictures[key] = picture
+        return picture
+    }
+
+    /// The pictures made so far, by symbol and colour (the bar asks again on every update).
+    private static var pictures: [String: UIImage] = [:]
+
+    private static func makeImage(_ name: String, color: UIColor) -> UIImage? {
+        guard let symbol = UIImage(systemName: name, withConfiguration: symbolConfiguration)?
+            .withTintColor(color, renderingMode: .alwaysOriginal) else { return nil }
+        let size = CGSize(width: symbol.size.width, height: symbol.size.height + iconDrop * 2)
+        let picture = UIGraphicsImageRenderer(size: size).image { _ in
+            symbol.draw(at: CGPoint(x: 0, y: iconDrop * 2))
+        }
+        return picture.withRenderingMode(.alwaysOriginal)
     }
 
     /// The app's tab bar: the first one in the window (sheets come after it).

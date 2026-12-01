@@ -17,15 +17,14 @@ enum ReadingListImport {
 
     /// Steps for one picked folder, from its book files (any depth, as `FolderScan` lists them).
     static func steps(folder: URL, files: [URL]) -> [Step] {
-        let base = folder.standardizedFileURL.pathComponents
         var groups: [(key: String, step: Step)] = []
         var groupIndex: [String: Int] = [:]
         for file in files {
-            let parts = file.standardizedFileURL.pathComponents
-            guard parts.count > base.count, Array(parts.prefix(base.count)) == base else { continue }
-            let relative = Array(parts.dropFirst(base.count))
-            if relative.count == 1 {
-                groups.append((relative[0], Step(name: "", files: [file], scope: folder)))
+            // Symlinked paths ("/var" and "/private/var") are resolved; a file that is not
+            // under the folder after all is a step of its own, never dropped.
+            let relative = FolderScan.relativePath(of: file, in: folder).split(separator: "/").map(String.init)
+            if relative.count <= 1 {
+                groups.append((file.lastPathComponent, Step(name: "", files: [file], scope: folder)))
             } else {
                 let sub = relative[0]
                 if let index = groupIndex[sub] {
