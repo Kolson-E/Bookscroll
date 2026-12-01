@@ -119,12 +119,13 @@ final class TabBarStyleView: UIView {
     private func apply() {
         guard let window, let tabBar = Self.firstTabBar(in: window) else { return }
         let color = color.resolvedColor(with: tabBar.traitCollection)
+        let space = TabIconLayout.shared.topSpace
         for (item, icon) in zip(tabBar.items ?? [], icons) {
             if item.title != nil { item.title = nil }
             item.accessibilityLabel = icon.title
             item.largeContentSizeImage = UIImage(systemName: icon.symbol)
-            item.image = Self.image(icon.symbol, color: color)
-            item.selectedImage = Self.image(icon.selectedSymbol, color: color)
+            item.image = Self.image(icon.symbol, color: color, space: space)
+            item.selectedImage = Self.image(icon.selectedSymbol, color: color, space: space)
         }
         fullBrightness(in: tabBar, color: color)
         placeIcons(in: tabBar)
@@ -217,7 +218,7 @@ final class TabBarStyleView: UIView {
     /// (`TabIconLayout.topSpace`), which puts the icon where `placeIcons` measured it should
     /// be. A picture, not a symbol, so iOS cannot draw it at its own symbol size or dim it
     /// (iOS 26 does both to symbols).
-    static func image(_ name: String, color: UIColor, space: CGFloat = TabIconLayout.shared.topSpace) -> UIImage? {
+    static func image(_ name: String, color: UIColor, space: CGFloat) -> UIImage? {
         let key = "\(name) \(color.cgColor.components ?? []) \(space)"
         if let cached = pictures[key] { return cached }
         let picture = makeImage(name, color: color, topSpace: space)
