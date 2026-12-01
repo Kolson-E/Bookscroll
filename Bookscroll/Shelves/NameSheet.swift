@@ -47,13 +47,21 @@ struct NameSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(placeholder, text: $text)
+                    // Two lines tall at least, growing to four: a long name wraps and stays
+                    // visible instead of scrolling out of a one-line field.
+                    TextField(placeholder, text: $text, axis: .vertical)
+                        .lineLimit(2...4)
                         .font(.title3)
                         .foregroundStyle(Theme.primaryText)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 6)
                         .focused($isFocused)
                         .submitLabel(.done)
-                        .onSubmit(save)
+                        .onChange(of: text) { _, value in
+                            // Return in a field that wraps types a line break: it saves instead.
+                            guard value.contains(where: \.isNewline) else { return }
+                            text = value.filter { !$0.isNewline }
+                            save()
+                        }
                         .accessibilityIdentifier(identifier)
                 } footer: {
                     if let message {
