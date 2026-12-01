@@ -5,18 +5,20 @@ struct PlanRoute: Hashable {
     let id: UUID
 }
 
-/// The library's finished books and its books, for plan progress.
+/// The plan's books in the library and which are finished, for its progress. Each book is
+/// looked up by id, so a book that has just arrived from an import counts at once (the
+/// library list is read again at most every two seconds during an import).
 @MainActor
-private func planLibrary(_ app: AppModel) -> (finished: Set<UUID>, library: Set<UUID>) {
+private func planLibrary(_ app: AppModel, plan: ReadingPlan) -> (finished: Set<UUID>, library: Set<UUID>) {
     _ = app.libraryVersion
-    let books = app.store.allBooks()
+    let books = plan.bookIDs.compactMap { app.store.book(id: $0) }.filter { !$0.deletionPending }
     return (Set(books.filter { $0.finishedAt != nil }.map(\.id)), Set(books.map(\.id)))
 }
 
 /// "Book 3 of 120 · Plato's Republic", "Every book is finished", or "No books yet".
 @MainActor
 func planProgressText(_ app: AppModel, plan: ReadingPlan) -> String {
-    let (finished, library) = planLibrary(app)
+    let (finished, library) = planLibrary(app, plan: plan)
     let progress = ReadingPlanStore.progress(of: plan, finished: finished, library: library)
     guard progress.count > 0 else { return String(localized: "No books yet") }
     guard let number = progress.currentNumber, let id = progress.currentID else {
@@ -73,7 +75,7 @@ struct ReadingPlanDetailView: View {
 
     private var books: [Book] {
         _ = app.libraryVersion
-        return (plan?.bookIDs ?? []).compactMap { app.store.book(id: $0) }
+        return (plan?.bookIDs ?? []).compactMap { app.store.book(id: $0) }.filter { !$0.deletionPending }
     }
 
     private var isFeedShowingPlan: Bool {
@@ -108,6 +110,9 @@ struct ReadingPlanDetailView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.primaryText)
                             ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                            Text("If Bookscroll closes, the import goes on when you open it again.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.secondaryText)
                         }
                         .padding(.vertical, 4)
                         .accessibilityElement(children: .combine)

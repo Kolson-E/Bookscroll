@@ -55,6 +55,8 @@ final class ImportManager {
     @ObservationIgnored private var completions: [UUID: (UUID?) -> Void] = [:]
     /// Called before the completion when a job fails (not for a duplicate): why.
     @ObservationIgnored private var failures: [UUID: (String) -> Void] = [:]
+    /// Called when a job's import starts.
+    @ObservationIgnored private var starts: [UUID: () -> Void] = [:]
     @ObservationIgnored private var isRunning = false
     /// More files wait after the one being imported.
     var hasQueuedWork: Bool { !queue.isEmpty }
@@ -68,8 +70,10 @@ final class ImportManager {
     }
 
     /// `failure` gets the index of a file that could not be imported and the reason, just
-    /// before `completion` gets nil for it.
+    /// before `completion` gets nil for it. `started` gets the index of a file whose import
+    /// starts.
     func enqueue(_ urls: [URL], scope: URL? = nil, skipsDuplicates: Bool = false, stripsOrderNumber: Bool = false,
+                 started: ((Int) -> Void)? = nil,
                  completion: ((Int, UUID?) -> Void)? = nil, failure: ((Int, String) -> Void)? = nil) {
         guard !urls.isEmpty else { return }
         for (index, url) in urls.enumerated() {
@@ -78,6 +82,7 @@ final class ImportManager {
             queue.append((job.id, .file(url, scope: scope, skipsDuplicates: skipsDuplicates, stripsOrderNumber: stripsOrderNumber)))
             if let completion { completions[job.id] = { completion(index, $0) } }
             if let failure { failures[job.id] = { failure(index, $0) } }
+            if let started { starts[job.id] = { started(index) } }
         }
         start()
     }
@@ -114,6 +119,7 @@ final class ImportManager {
         while !queue.isEmpty {
             let next = queue.removeFirst()
             update(next.id) { $0.status = .importing }
+            starts.removeValue(forKey: next.id)?()
             let container = self.container
             let jobID = next.id
             let source = next.source
@@ -220,6 +226,7 @@ enum FileStaging {
         let scoped = scope ?? url
         let accessing = scoped.startAccessingSecurityScopedResource()
         defer { if accessing { scoped.stopAccessingSecurityScopedResource() } }
+        try waitForICloudDownload(url)
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent(stagingPrefix + UUID().uuidString, isDirectory: true)
         do {
@@ -247,6 +254,38 @@ enum FileStaging {
     }
 
     static let stagingPrefix = "Import-"
+
+    /// How long a file still in iCloud may take to download before its import gives up, so
+    /// one file that does not arrive does not hold up the files after it.
+    static let iCloudDownloadLimit: TimeInterval = 300
+
+    /// Waits until a file kept in iCloud is on the device. Returns at once for other files.
+    static func waitForICloudDownload(_ url: URL, now: () -> Date = Date.init) throws {
+        let manager = FileManager.default
+        guard manager.isUbiquitousItem(at: url) else { return }
+        let deadline = now().addingTimeInterval(iCloudDownloadLimit)
+        var askedToDownload = false
+        while true {
+            var fresh = url
+            fresh.removeAllCachedResourceValues()
+            let values = try? fresh.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey])
+            let status = values?.ubiquitousItemDownloadingStatus
+            if status == .current || status == .downloaded { return }
+            // No download status to read, but the file is here: let the read go ahead.
+            if status == nil && manager.fileExists(atPath: url.path) { return }
+            if let error = values?.ubiquitousItemDownloadingError {
+                throw BookImportError.unreadable("iCloud could not download it (\(error.localizedDescription)).")
+            }
+            if !askedToDownload {
+                try? manager.startDownloadingUbiquitousItem(at: url)
+                askedToDownload = true
+            }
+            if now() >= deadline {
+                throw BookImportError.unreadable("It is still downloading from iCloud. Download it in the Files app (tap it once), then add it again.")
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
 
     /// Zips an EPUB saved as a folder into an EPUB file: "mimetype" first and stored, as the
     /// EPUB format asks, then every other visible file.

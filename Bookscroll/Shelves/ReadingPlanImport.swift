@@ -1,11 +1,9 @@
 import Foundation
 
-/// Progress of a reading plan import (a folder made into a plan).
+/// Progress of the reading plan imports (folders made into plans) running now.
 struct PlanImportProgress: Equatable {
     var total: Int
     var done = 0
-    /// File names that could not be imported.
-    var failed: [String] = []
 }
 
 extension AppModel {
@@ -13,17 +11,23 @@ extension AppModel {
     /// in the order of their file names read as numbers ("002 Plato's Apology" before
     /// "003 Plato's Republic" before "010 The Odyssey"). The order number is left out of
     /// file-name titles. A book already in the library is used as it is. The plan appears at
-    /// once and fills in order as the books are imported. Returns the plan's id, or nil when
-    /// there were no book files.
+    /// once and fills in order as the books are imported. Every file the reader can see is
+    /// accounted for: it is in the plan, or in the plan's report with the reason. The import
+    /// is saved at each step and goes on after Bookscroll closes (`resumePlanImports`).
+    /// Returns the plan's id, or nil when there were no book files.
     @discardableResult
     func importReadingPlan(_ picked: [URL], name: String) -> UUID? {
         guard !picked.isEmpty else { return nil }
         var accessing: [URL] = []
         for url in picked where url.startAccessingSecurityScopedResource() { accessing.append(url) }
-        // Files that are not books are listed in the plan's report, with the reason.
+        defer { for url in accessing { url.stopAccessingSecurityScopedResource() } }
+
+        // Files that are not books go in the plan's report, with the reason.
         var others: [PlanImportReport.Item] = []
+        var folders: [URL] = []
         let steps = ReadingListImport.steps(picked: picked) { url in
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
+            folders.append(url)
             let contents = FolderScan.contents(of: url, includingNotDownloaded: true)
             for file in contents.others {
                 let isFolder = (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
@@ -32,9 +36,14 @@ extension AppModel {
                     reason: PlanImportReport.unsupportedReason(fileName: file.lastPathComponent, isFolder: isFolder)
                 ))
             }
+            for (folder, error) in contents.unreadable {
+                others.append(PlanImportReport.Item(
+                    name: Self.displayPath(of: folder, picked: url, of: picked.count),
+                    reason: String(localized: "This folder could not be read (\(error)). Its files were not looked at.")
+                ))
+            }
             return contents.books.map(\.url)
         }
-        for url in accessing { url.stopAccessingSecurityScopedResource() }
 
         let order = ReadingListImport.planOrder(steps)
         guard !order.isEmpty else {
@@ -44,26 +53,109 @@ extension AppModel {
             return nil
         }
         planImportNote = nil
-        let report = PlanImportReport(found: order.count + others.count, notAdded: others)
-        let planID = readingPlans.add(name: name)
-        readingPlans.setImportReport(report, of: planID)
-        let names = order.map { item in
-            item.scope.map { Self.displayPath(of: item.file, picked: $0, of: picked.count) } ?? item.file.lastPathComponent
+
+        // Bookmarks open the folders again if Bookscroll closes before the import ends.
+        let folderIndex = Dictionary(folders.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let files = order.map { item -> PlanImportJob.File in
+            if let scope = item.scope, let index = folderIndex[scope] {
+                return PlanImportJob.File(
+                    name: Self.displayPath(of: item.file, picked: scope, of: picked.count),
+                    folder: index,
+                    path: FolderScan.relativePath(of: item.file, in: scope)
+                )
+            }
+            return PlanImportJob.File(
+                name: item.file.lastPathComponent,
+                folder: nil,
+                path: item.file.path,
+                bookmark: try? item.file.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            )
         }
-        let target = PlanImportTarget(planID: planID, names: names)
+        let planID = readingPlans.add(name: name)
+        readingPlans.setImportReport(PlanImportReport(found: order.count + others.count, notAdded: others), of: planID)
+        let job = PlanImportJob(
+            planID: planID,
+            folders: folders.map { try? $0.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) },
+            files: files
+        )
+        readingPlans.saveImportJob(job)
+        planImportFolders[job.id] = folders
+        runPlanImport(job.id)
+        return planID
+    }
+
+    /// Goes on with the plan imports that Bookscroll closed during. A file that was being
+    /// imported when Bookscroll closed is tried once more; if Bookscroll closes during it again,
+    /// it is reported instead of tried a third time.
+    func resumePlanImports() {
+        for job in readingPlans.importJobs { runPlanImport(job.id) }
+    }
+
+    /// Queues the files of a saved import that are not imported yet.
+    private func runPlanImport(_ jobID: UUID) {
+        guard !runningPlanImports.contains(jobID), let job = readingPlans.importJob(id: jobID) else { return }
+        guard readingPlans.plan(id: job.planID) != nil else {
+            // The plan was deleted: nothing to fill.
+            readingPlans.saveImportJob(PlanImportJob(id: job.id, planID: job.planID, folders: [], files: []))
+            return
+        }
+        let folders: [URL?]
+        if let picked = planImportFolders[jobID] {
+            folders = picked
+        } else {
+            folders = job.folders.map { $0.flatMap(Self.resolveBookmark) }
+        }
+        var queue: [(index: Int, url: URL, scope: URL?)] = []
+        var lost: [(index: Int, reason: String)] = []
+        for (index, file) in job.files.enumerated() where file.state == .waiting || file.state == .started {
+            if file.state == .started && file.starts >= 2 {
+                lost.append((index, String(localized: "Bookscroll closed twice while importing this file. It may be too large or damaged; check that it opens in another app.")))
+                continue
+            }
+            if let folderIndex = file.folder {
+                guard folderIndex < folders.count, let folder = folders[folderIndex] else {
+                    lost.append((index, String(localized: "Bookscroll closed before this file was imported, and its folder could not be opened again. Import the folder again: books already in your library are used as they are.")))
+                    continue
+                }
+                queue.append((index, folder.appendingPathComponent(file.path), folder))
+            } else {
+                let url = file.bookmark.flatMap(Self.resolveBookmark) ?? URL(fileURLWithPath: file.path)
+                queue.append((index, url, nil))
+            }
+        }
+        runningPlanImports.insert(jobID)
+        for (index, reason) in lost {
+            planFileDone(jobID: jobID, index: index, bookID: nil, reason: reason, countsInProgress: false)
+        }
+        guard !queue.isEmpty else {
+            runningPlanImports.remove(jobID)
+            return
+        }
         var progress = planImport ?? PlanImportProgress(total: 0)
-        progress.total += order.count
+        progress.total += queue.count
         planImport = progress
         // One job per file, in plan order. Each book takes its own place in the plan when it
         // arrives, so the order holds whatever order the jobs end in.
-        for (slot, item) in order.enumerated() {
+        for item in queue {
+            let index = item.index
             importer.enqueue(
-                [item.file], scope: item.scope, skipsDuplicates: true, stripsOrderNumber: true,
-                completion: { [weak self] _, bookID in self?.planBookArrived(bookID, slot: slot, target: target) },
-                failure: { [weak self] _, reason in self?.planBookFailed(slot: slot, reason: reason, target: target) }
+                [item.url], scope: item.scope, skipsDuplicates: true, stripsOrderNumber: true,
+                started: { [weak self] _ in
+                    _ = self?.readingPlans.updateImportJob(jobID) { job in
+                        job.files[index].state = .started
+                        job.files[index].starts += 1
+                    }
+                },
+                completion: { [weak self] _, bookID in
+                    guard let self else { return }
+                    let reason = self.planImportReasons.removeValue(forKey: PlanFileKey(job: jobID, index: index))
+                    self.planFileDone(jobID: jobID, index: index, bookID: bookID, reason: reason, countsInProgress: true)
+                },
+                failure: { [weak self] _, reason in
+                    self?.planImportReasons[PlanFileKey(job: jobID, index: index)] = reason
+                }
             )
         }
-        return planID
     }
 
     /// "Republic.mobi" or "Volume 2/Republic.mobi" inside the one picked folder; with several
@@ -73,71 +165,60 @@ extension AppModel {
         return pickedCount > 1 ? folder.lastPathComponent + "/" + path : path
     }
 
-    private func planBookFailed(slot: Int, reason: String, target: PlanImportTarget) {
-        target.reasons[slot] = reason
+    private static func resolveBookmark(_ data: Data) -> URL? {
+        var isStale = false
+        return try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale)
     }
 
-    private func planBookArrived(_ bookID: UUID?, slot: Int, target: PlanImportTarget) {
-        let name = target.names[slot]
+    /// A file of an import is done: in the plan (`bookID`), or in the report with `reason`.
+    private func planFileDone(jobID: UUID, index: Int, bookID: UUID?, reason: String?, countsInProgress: Bool) {
+        guard let job = readingPlans.importJob(id: jobID), index < job.files.count else { return }
+        let file = job.files[index]
         var notAdded: PlanImportReport.Item?
+        var added: UUID?
         if let bookID {
-            if let other = target.slots.firstIndex(where: { $0 == bookID }), other != slot {
+            if let other = job.files.firstIndex(where: { $0.state == .added && $0.bookID == bookID }), other != index {
                 // Two files of the folder are the same book: the plan holds it once.
                 notAdded = PlanImportReport.Item(
-                    name: name,
-                    reason: String(localized: "The same book as \u{201C}\(target.names[other])\u{201D}, which is in the plan already.")
+                    name: file.name,
+                    reason: String(localized: "The same book as \u{201C}\(job.files[other].name)\u{201D}, which is in the plan already.")
                 )
             } else {
-                target.slots[slot] = bookID
+                added = bookID
+            }
+        } else {
+            notAdded = PlanImportReport.Item(name: file.name, reason: reason ?? String(localized: "The file could not be imported."))
+        }
+        let updated = readingPlans.updateImportJob(jobID) { job in
+            job.files[index].state = added == nil ? .notAdded : .added
+            job.files[index].bookID = added
+        } ?? job
+        if readingPlans.plan(id: job.planID) != nil {
+            if added != nil {
                 // Books the reader added to the plan meanwhile stay, after the imported ones.
-                let imported = target.slots.compactMap { $0 }
-                let others = (readingPlans.plan(id: target.planID)?.bookIDs ?? []).filter { !target.slots.contains($0) }
-                if readingPlans.plan(id: target.planID) != nil {
-                    readingPlans.setBooks(imported + others, of: target.planID)
-                }
+                let imported = updated.files.compactMap { $0.state == .added ? $0.bookID : nil }
+                let importedSet = Set(imported)
+                let others = (readingPlans.plan(id: job.planID)?.bookIDs ?? []).filter { !importedSet.contains($0) }
+                readingPlans.setBooks(imported + others, of: job.planID)
             }
-        } else {
-            notAdded = PlanImportReport.Item(
-                name: name,
-                reason: target.reasons[slot] ?? String(localized: "The file could not be imported.")
-            )
+            if let notAdded { readingPlans.addNotAdded([notAdded], to: job.planID) }
         }
-        if let notAdded {
-            readingPlans.addNotAdded([notAdded], to: target.planID)
+        if countsInProgress, var progress = planImport {
+            progress.done += 1
+            planImport = progress.done < progress.total ? progress : nil
         }
-        target.done += 1
-        if target.done == target.names.count, let plan = readingPlans.plan(id: target.planID) {
-            let skipped = plan.importReport?.notAdded.count ?? 0
-            if skipped > 0 {
-                let found = plan.importReport?.found ?? target.names.count
-                planImportNote = String(localized: "\u{201C}\(plan.name)\u{201D}: \(found - skipped) of \(found) files added. Open the plan to see the \(skipped) not added, and why.")
-            }
-        }
-        guard var progress = planImport else { return }
-        progress.done += 1
-        if bookID == nil { progress.failed.append(name) }
-        if progress.done < progress.total {
-            planImport = progress
-        } else {
-            planImport = nil
+        guard updated.isFinished else { return }
+        runningPlanImports.remove(jobID)
+        planImportFolders[jobID] = nil
+        if let plan = readingPlans.plan(id: job.planID), let report = plan.importReport, !report.notAdded.isEmpty {
+            let skipped = report.notAdded.count
+            planImportNote = String(localized: "\u{201C}\(plan.name)\u{201D}: \(report.found - skipped) of \(report.found) files added. Open the plan to see the \(skipped) not added, and why.")
         }
     }
 }
 
-/// The plan one import fills: one slot per file, in plan order.
-@MainActor
-final class PlanImportTarget {
-    let planID: UUID
-    /// Each file's path in the picked folder, for the report.
-    let names: [String]
-    var slots: [UUID?]
-    /// Why a file could not be imported, by slot.
-    var reasons: [Int: String] = [:]
-    var done = 0
-
-    init(planID: UUID, names: [String]) {
-        self.planID = planID
-        self.names = names
-        slots = Array(repeating: nil, count: names.count)
-    }
+/// A file of a plan import, while it runs.
+struct PlanFileKey: Hashable {
+    let job: UUID
+    let index: Int
 }

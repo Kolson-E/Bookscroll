@@ -26,15 +26,27 @@ enum FolderScan {
         /// The other files the reader can see in the folder (not hidden): files in formats
         /// Bookscroll does not read, in path order.
         var others: [URL]
+        /// Folders the scan could not open, with the error: their files were not looked at.
+        var unreadable: [(url: URL, error: String)] = []
+    }
+
+    private final class ErrorLog {
+        var errors: [(url: URL, error: String)] = []
     }
 
     /// The book files and the other visible files in `folder` and its subfolders.
     static func contents(of folder: URL, includingNotDownloaded: Bool) -> Contents {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isHiddenKey]
+        let log = ErrorLog()
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
             includingPropertiesForKeys: keys,
-            options: [.skipsPackageDescendants]
+            options: [.skipsPackageDescendants],
+            errorHandler: { url, error in
+                // Noted, and the scan goes on with the rest of the folder.
+                log.errors.append((url, error.localizedDescription))
+                return true
+            }
         ) else { return Contents(books: [], others: []) }
         var books: [(url: URL, isDownloaded: Bool)] = []
         var others: [URL] = []
@@ -75,7 +87,11 @@ enum FolderScan {
             }
         }
         let inPathOrder = { (a: URL, b: URL) in a.path.localizedStandardCompare(b.path) == .orderedAscending }
-        return Contents(books: books.sorted { inPathOrder($0.url, $1.url) }, others: others.sorted(by: inPathOrder))
+        return Contents(
+            books: books.sorted { inPathOrder($0.url, $1.url) },
+            others: others.sorted(by: inPathOrder),
+            unreadable: log.errors
+        )
     }
 
     /// "Book.epub" for ".Book.epub.icloud", else nil.

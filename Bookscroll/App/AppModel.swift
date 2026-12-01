@@ -244,6 +244,12 @@ final class AppModel {
     var planImport: PlanImportProgress?
     /// What the last reading plan import could not do, shown in the Shelves tab.
     var planImportNote: String?
+    /// The picked folders of the plan imports started in this run, by import.
+    @ObservationIgnored var planImportFolders: [UUID: [URL]] = [:]
+    /// Plan imports whose files are queued in this run.
+    @ObservationIgnored var runningPlanImports: Set<UUID> = []
+    /// Why a file of a plan import failed, until its completion reads it.
+    @ObservationIgnored var planImportReasons: [PlanFileKey: String] = [:]
 
     let container: ModelContainer
     /// Reads the library off the main thread (Saved, search, widgets, Spotlight, reader).
@@ -330,6 +336,8 @@ final class AppModel {
         derivedBackfill = runDerivedBackfill()
         textStorageRun = runTextStorageMigration()
         refreshCoverChoices()
+        // Go on with folder imports into reading plans that Bookscroll closed during.
+        resumePlanImports()
     }
 
     // MARK: Text stored once
@@ -555,19 +563,29 @@ final class AppModel {
         guard !urls.isEmpty else { return }
         selectedTab = .library
         var files: [URL] = []
+        var skipped: [String] = []
         for url in urls {
             let accessing = url.startAccessingSecurityScopedResource()
             let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-            let found = isFolder ? FolderScan.bookFiles(in: url) : []
+            let contents = isFolder ? FolderScan.contents(of: url, includingNotDownloaded: false) : nil
             if accessing { url.stopAccessingSecurityScopedResource() }
-            guard isFolder else {
+            guard let contents else {
                 files.append(url)
                 continue
             }
+            let found = contents.books.map(\.url)
+            skipped += contents.others.map { FolderScan.relativePath(of: $0, in: url) }
+            skipped += contents.unreadable.map { FolderScan.relativePath(of: $0.url, in: url) + "/" }
             if found.isEmpty {
                 errorMessage = "The folder \u{201C}\(url.lastPathComponent)\u{201D} has no EPUB, PDF, text, Markdown, HTML or RTF files."
             }
             importer.enqueue(found, scope: url, skipsDuplicates: true)
+        }
+        if !skipped.isEmpty {
+            let names = skipped.prefix(8).joined(separator: ", ")
+            let more = skipped.count > 8 ? " and \(skipped.count - 8) more" : ""
+            let note = "\(skipped.count) files were skipped: Bookscroll reads EPUB, PDF, text, Markdown, HTML and RTF, and these are other formats (or folders that could not be read): \(names)\(more). Convert Kindle files to EPUB, and Word files to PDF or RTF, then add them."
+            errorMessage = errorMessage.map { $0 + "\n\n" + note } ?? note
         }
         importer.enqueue(files)
     }

@@ -317,6 +317,107 @@ final class ReadingPlanTests: XCTestCase {
         XCTAssertNil(ReadingPlanStore(defaults: defaults).plan(id: planID)?.importReport)
     }
 
+    private func waitForPlanImports(_ app: AppModel, seconds: TimeInterval) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while (app.planImport != nil || !app.readingPlans.importJobs.isEmpty) && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNil(app.planImport, "The import finished")
+        XCTAssertEqual(app.readingPlans.importJobs, [], "No import is left unfinished")
+    }
+
+    private func bookText(_ seed: Int) -> String {
+        (0..<12).map { "Paragraph \($0) of book \(seed) tells how the river ran past the mill and on to the sea." }.joined(separator: "\n\n")
+    }
+
+    /// A large folder: 12 numbered part folders of 10 books each, with files in other formats,
+    /// a broken file, the same book twice and hidden files among them. Every visible file is in
+    /// the plan, in order, or in the report; none is in both, none is missing.
+    func testALargeFolderAccountsForEveryFile() async throws {
+        let folder = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ path: String, _ text: String) throws {
+            let url = folder.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        var expectedTitles = ["Introduction"]
+        var expectedNotAdded: Set<String> = []
+        try write("000 Introduction.txt", bookText(0))
+        try write(".DS_Store", "hidden")
+        for part in 1...12 {
+            for number in 1...10 {
+                let name = String(format: "%02d", number) + " Part \(part) Book \(number).txt"
+                try write("Part \(part)/\(name)", bookText(part * 100 + number))
+                expectedTitles.append("Part \(part) Book \(number)")
+            }
+            try write("Part \(part)/Part \(part) Notes.mobi", "BOOKMOBI")
+            try write("Part \(part)/.hidden.txt", "hidden")
+            expectedNotAdded.insert("Part \(part)/Part \(part) Notes.mobi")
+        }
+        try write("Part 3/Cover.jpg", "image")
+        try write("Part 7/Essay.docx", "word")
+        try write("Part 9/11 Damaged.pdf", "not a pdf")
+        // The same book as Part 1's first book, again in Part 12.
+        try write("Part 12/11 Part 1 Book 1.txt", bookText(101))
+        expectedNotAdded.formUnion(["Part 3/Cover.jpg", "Part 7/Essay.docx", "Part 9/11 Damaged.pdf", "Part 12/11 Part 1 Book 1.txt"])
+        let visibleFiles = 1 + 12 * 10 + 12 + 4
+
+        let app = AppModel(container: try Fixtures.makeContainer(), readingPlans: ReadingPlanStore(defaults: defaults))
+        await app.derivedBackfill?.value
+        let planID = try XCTUnwrap(app.importReadingPlan([folder], name: "Great Books"))
+        XCTAssertEqual(app.readingPlans.importJobs.count, 1, "The import is saved while it runs")
+        try await waitForPlanImports(app, seconds: 300)
+
+        let plan = try XCTUnwrap(app.readingPlans.plan(id: planID))
+        let titles = plan.bookIDs.compactMap { app.store.book(id: $0)?.title }
+        XCTAssertEqual(titles.count, plan.bookIDs.count, "Every book of the plan is in the library")
+        XCTAssertEqual(titles, expectedTitles, "Every book, in folder and file-number order (Part 10 after Part 9)")
+        let report = try XCTUnwrap(plan.importReport)
+        XCTAssertEqual(report.found, visibleFiles, "Every visible file is counted")
+        XCTAssertEqual(Set(report.notAdded.map(\.name)), expectedNotAdded)
+        XCTAssertEqual(report.notAdded.count, expectedNotAdded.count, "No file is reported twice")
+        XCTAssertEqual(plan.bookIDs.count + report.notAdded.count, report.found, "Each file is in the plan or in the report")
+        XCTAssertTrue(report.notAdded.allSatisfy { !$0.reason.isEmpty })
+        XCTAssertEqual(app.planImportNote?.contains("\(expectedTitles.count) of \(visibleFiles) files added"), true, app.planImportNote ?? "")
+        // The progress the Shelves tab shows counts every book of the plan at once.
+        XCTAssertTrue(planProgressText(app, plan: plan).contains("of \(expectedTitles.count)"), planProgressText(app, plan: plan))
+    }
+
+    /// Bookscroll closed during an import: at the next launch the import goes on. A file that
+    /// was being imported is tried again once; one that Bookscroll closed during twice, or
+    /// whose folder cannot be opened again, is reported, not lost.
+    func testAnImportCutShortGoesOnAtTheNextLaunch() async throws {
+        let folder = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let names = (1...6).map { "0\($0) Volume \($0).txt" }
+        for (index, name) in names.enumerated() {
+            try Data(bookText(500 + index).utf8).write(to: folder.appendingPathComponent(name))
+        }
+        let store = ReadingPlanStore(defaults: defaults)
+        let planID = store.add(name: "Interrupted")
+        store.setImportReport(PlanImportReport(found: 6), of: planID)
+        var files = names.map { PlanImportJob.File(name: $0, folder: 0, path: $0) }
+        files[1].state = .started
+        files[1].starts = 1
+        files[2].state = .started
+        files[2].starts = 2
+        files[3].folder = 1
+        let bookmark = try folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        store.saveImportJob(PlanImportJob(planID: planID, folders: [bookmark, nil], files: files))
+
+        // The next launch: a new app model on the same saved state.
+        let app = AppModel(container: try Fixtures.makeContainer(), readingPlans: ReadingPlanStore(defaults: defaults))
+        try await waitForPlanImports(app, seconds: 60)
+        let plan = try XCTUnwrap(app.readingPlans.plan(id: planID))
+        XCTAssertEqual(plan.bookIDs.compactMap { app.store.book(id: $0)?.title }, ["Volume 1", "Volume 2", "Volume 5", "Volume 6"])
+        let report = try XCTUnwrap(plan.importReport)
+        XCTAssertEqual(report.notAdded.map(\.name).sorted(), [names[2], names[3]])
+        XCTAssertEqual(report.notAdded.first { $0.name == names[2] }?.reason.contains("closed twice"), true)
+        XCTAssertEqual(report.notAdded.first { $0.name == names[3] }?.reason.contains("could not be opened again"), true)
+        XCTAssertEqual(ReadingPlanStore(defaults: defaults).importJobs, [], "The finished import is no longer saved")
+    }
+
     func testUnsupportedReasonsNameTheKindOfFile() {
         XCTAssertTrue(PlanImportReport.unsupportedReason(fileName: "a.AZW3").contains("Kindle"))
         XCTAssertTrue(PlanImportReport.unsupportedReason(fileName: "a.docx").contains("PDF"))

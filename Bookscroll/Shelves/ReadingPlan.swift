@@ -21,6 +21,40 @@ struct ReadingPlan: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// A folder import into a plan that has not finished. It is saved at each step, so an import
+/// cut short (Bookscroll closed, or iOS stopped it in the background) goes on at the next
+/// launch, and no file is lost.
+struct PlanImportJob: Codable, Equatable, Identifiable, Sendable {
+    enum FileState: String, Codable, Sendable {
+        case waiting, started, added, notAdded
+    }
+
+    struct File: Codable, Equatable, Sendable {
+        /// The file's path in the picked folder, for the report.
+        var name: String
+        /// Index in `folders`; nil for a file picked by itself.
+        var folder: Int?
+        /// The path in the folder ("Volume 2/Republic.epub"), or the whole path of a file
+        /// picked by itself.
+        var path: String
+        /// A bookmark of a file picked by itself, to open it again.
+        var bookmark: Data?
+        var state: FileState = .waiting
+        var bookID: UUID?
+        /// How many times its import started. More than one: Bookscroll closed during it.
+        var starts = 0
+    }
+
+    var id = UUID()
+    var planID: UUID
+    /// Bookmarks of the picked folders, to open them again after Bookscroll closed.
+    var folders: [Data?]
+    var files: [File]
+
+    /// No file waits or is being imported.
+    var isFinished: Bool { !files.contains { $0.state == .waiting || $0.state == .started } }
+}
+
 /// The files of a folder import that are not in the plan, and why.
 struct PlanImportReport: Codable, Equatable, Sendable {
     struct Item: Codable, Equatable, Sendable {
@@ -83,13 +117,50 @@ struct ReadingPlanProgress: Equatable, Sendable {
 @Observable
 final class ReadingPlanStore {
     static let key = "readingPlans"
+    static let importsKey = "readingPlanImports"
 
     private(set) var plans: [ReadingPlan] = []
+    /// Folder imports that have not finished.
+    private(set) var importJobs: [PlanImportJob] = []
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         plans = Self.decode(defaults.data(forKey: Self.key))
+        if let data = defaults.data(forKey: Self.importsKey) {
+            importJobs = (try? JSONDecoder().decode([PlanImportJob].self, from: data)) ?? []
+        }
+    }
+
+    func importJob(id: UUID) -> PlanImportJob? {
+        importJobs.first { $0.id == id }
+    }
+
+    /// Saves an import's state; a finished import is removed.
+    func saveImportJob(_ job: PlanImportJob) {
+        var all = importJobs.filter { $0.id != job.id }
+        if !job.isFinished {
+            if let index = importJobs.firstIndex(where: { $0.id == job.id }) {
+                all.insert(job, at: min(index, all.count))
+            } else {
+                all.append(job)
+            }
+        }
+        importJobs = all
+        if all.isEmpty {
+            defaults.removeObject(forKey: Self.importsKey)
+        } else if let data = try? JSONEncoder().encode(all) {
+            defaults.set(data, forKey: Self.importsKey)
+        }
+    }
+
+    /// Changes a saved import and returns it as it is now.
+    @discardableResult
+    func updateImportJob(_ id: UUID, _ edit: (inout PlanImportJob) -> Void) -> PlanImportJob? {
+        guard var job = importJob(id: id) else { return nil }
+        edit(&job)
+        saveImportJob(job)
+        return job
     }
 
     nonisolated static func decode(_ data: Data?) -> [ReadingPlan] {

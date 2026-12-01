@@ -205,6 +205,9 @@ struct ShelvesView: View {
                     .font(.subheadline)
                     .foregroundStyle(Theme.primaryText)
                 ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                Text("If Bookscroll closes, the import goes on when you open it again.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
             }
             .padding(.vertical, 4)
             .listRowBackground(Theme.background)

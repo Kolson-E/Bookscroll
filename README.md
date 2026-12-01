@@ -496,7 +496,13 @@ order.
   of the plan), with the reason: a format Bookscroll does not read (Kindle MOBI/AZW, Word,
   comics, audio, images and so on, with what to convert it to), a file that could not be
   imported (with the error), or the same book as another file of the folder (the plan holds
-  it once). The list is kept with the plan until you tap **Clear**.
+  it once). The list is kept with the plan until you tap **Clear**. The import is saved at
+  each file: if Bookscroll closes (or iOS stops it in the background) before the import ends,
+  it goes on at the next launch. A file Bookscroll closed during twice, or whose folder cannot
+  be opened again, goes in the list instead of being lost. A file still in iCloud gets five
+  minutes to download before it is listed, so one file cannot hold up the rest. A subfolder
+  that cannot be read is listed too. The Library tab's folder import names the files it
+  skipped.
 - **The feed.** In a plan, **Read in Feed** (or the feed menu › Reading plan) reads the plan's
   first book that is not finished, like One book mode: the book and its chapter in the bar,
   threads, Jump to, earlier posts above, the "you were here" line. When you scroll past the
@@ -818,7 +824,7 @@ property is named `passagesOnly` because that is what it means.
 | Bars that hide on scroll: point-for-point movement, ends, jumps ignored, flicks that bring the bars to their end as the content stops (never turning back), the ease carrying the finger's speed, 20,000 random scrolls, the ease at 30/60/120 fps (gentle start, no overshoot, no turning back, no jumps, exact end), smooth flick frames with layout count and sudden ones do not | `ScrollChromeTests.swift` |
 | Reading list: sets read in order, finished books and done sets skipped, scrolling past a book's last post finishes it, set order and one set per book, statuses, backups | `ReadingListTests.swift` |
 | Folder order (file numbers, subfolders), order numbers left out of titles, and Paste a List (parsing, title matching) | `ReadingListImportTests.swift` |
-| Reading plans: books read one after another in one feed (plan order, a "next book" line, threads, no percent), finished books skipped, earlier posts and "you were here", finishing a book moves the same feed on to the next, a folder becomes one plan in file-number order without duplicates, every file not added is reported with its reason (formats, failures, the same book twice), an EPUB saved as a folder imports, the store, progress, backups; deleting several reading list sets | `ReadingPlanTests.swift` |
+| Reading plans: books read one after another in one feed (plan order, a "next book" line, threads, no percent), finished books skipped, earlier posts and "you were here", finishing a book moves the same feed on to the next, a folder becomes one plan in file-number order without duplicates, every file not added is reported with its reason (formats, failures, the same book twice), an EPUB saved as a folder imports, a large folder (121 books in 12 numbered folders among other files) accounts for every file in order, an import cut short goes on at the next launch, the store, progress, backups; deleting several reading list sets | `ReadingPlanTests.swift` |
 | Library sort and filter, title and author filing, finished books and Mix, language detection, cover storage and cache, EPUB covers (declared or from the cover page) and PDF covers, file facts, edit details, avatar photos, shelves and the shelf feed | `LibraryTests.swift` |
 
 `BookscrollUITests` (XCUITest, 30 tests) drive the app on a simulator with a seeded in-memory
