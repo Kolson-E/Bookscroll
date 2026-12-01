@@ -76,6 +76,12 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var isDropTargeted = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// The text colour of the theme, for the tab icons.
+    private var tabIconColor: UIColor {
+        UIColor(Theme.primaryText).resolvedColor(with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
+    }
 
     var body: some View {
         @Bindable var app = app
@@ -83,23 +89,23 @@ struct RootView: View {
         TabView(selection: $app.selectedTab) {
             FeedView()
                 .themedTabBar()
-                .tabItem { Label("Feed", systemImage: "house").environment(\.symbolVariants, .none) }
+                .tabItem { TabBarIcon.feed.label(color: tabIconColor) }
                 .tag(AppModel.Tab.feed)
             LibraryView()
                 .themedTabBar()
-                .tabItem { Label("Library", systemImage: "books.vertical").environment(\.symbolVariants, .none) }
+                .tabItem { TabBarIcon.library.label(color: tabIconColor) }
                 .tag(AppModel.Tab.library)
             ShelvesView()
                 .themedTabBar()
-                .tabItem { Label("Shelves", systemImage: "square.stack").environment(\.symbolVariants, .none) }
+                .tabItem { TabBarIcon.shelves.label(color: tabIconColor) }
                 .tag(AppModel.Tab.shelves)
             SavedView()
                 .themedTabBar()
-                .tabItem { Label("Saved", systemImage: "bookmark").environment(\.symbolVariants, .none) }
+                .tabItem { TabBarIcon.saved.label(color: tabIconColor) }
                 .tag(AppModel.Tab.saved)
             SettingsView()
                 .themedTabBar()
-                .tabItem { Label("Settings", systemImage: "gearshape").environment(\.symbolVariants, .none) }
+                .tabItem { TabBarIcon.settings.label(color: tabIconColor) }
                 .tag(AppModel.Tab.settings)
         }
         .background {

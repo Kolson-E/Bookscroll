@@ -17,6 +17,22 @@ struct TabBarIcon: Equatable {
 
     /// In the order of the tabs.
     static let all: [TabBarIcon] = [.feed, .library, .shelves, .saved, .settings]
+
+    /// The tab's label: its name for VoiceOver, and the outline icon as a picture in `color`.
+    /// A picture, not a symbol: iOS 26 draws a symbol of a tab that is not selected itself, at
+    /// its own size, dimmed to grey, whatever icon the tab bar is given.
+    @MainActor
+    func label(color: UIColor) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            if let picture = TabBarStyleView.image(symbol, color: color) {
+                Image(uiImage: picture).renderingMode(.original)
+            } else {
+                Image(systemName: symbol)
+            }
+        }
+    }
 }
 
 /// X's tab bar: icons only, with no names under them. Every icon is in the text colour, at
