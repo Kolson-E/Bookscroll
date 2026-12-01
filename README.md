@@ -428,7 +428,7 @@ It goes away after 3 seconds or when the feed moves on. No other post carries a 
 
 **Where you were.** One book mode opens with the post that was at the top of your screen when
 you left, and earlier posts of the chapter still load above it, as before. A faint grey bar
-(3 pt, thicker than the 1 pt divider between posts) sits on top of that post: posts above the
+(4 pt in the separator's colour, so it stands out from the 1 pt separator between posts) sits on top of that post: posts above the
 bar are ones you scrolled past; the post below it is where you were. The bar does not show when
 nothing sits above that post, and it moves only when the feed is built again (a mode switch, a
 relaunch, pull to refresh). VoiceOver reads "You were here." on that post.
@@ -442,8 +442,9 @@ Hiding or snoozing a book removes its unseen posts at once; posts you already sa
 opens on the book of the last post you had at the top, so a mode switch or a relaunch
 returns to the same place.
 
-In One book mode, consecutive posts from the same chapter form a thread, with no divider
-between them; a new chapter breaks the thread and starts with its "New chapter" row. One book mode
+In One book mode, consecutive posts from the same chapter form a thread; as on X, every post
+still ends with the faint 1 pt separator, so each paragraph reads as its own post. A new chapter
+breaks the thread and starts with its "New chapter" row. One book mode
 always gives the book in order: every post follows the one before it, with nothing skipped.
 In Mix mode and Saved, tapping a post (or its book button) opens it in context.
 

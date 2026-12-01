@@ -172,12 +172,12 @@ extension View {
 
 /// A one-point line in the theme's separator colour (X uses hairlines between posts).
 @MainActor
-/// One book mode: the faint bar on top of the post where the reader was when they left. A
-/// 3 pt band, so it reads apart from the 1 pt divider between posts.
+/// One book mode: the faint bar on top of the post where the reader was when they left: the
+/// separator's colour, 4 pt tall, so it stands out from the 1 pt separator under every post.
 struct ResumeLine: View {
     var body: some View {
-        Theme.secondaryText.opacity(0.14)
-            .frame(height: 3)
+        Theme.separator
+            .frame(height: 4)
             .accessibilityHidden(true)
     }
 }
@@ -437,9 +437,9 @@ struct PostRow: View {
                 ThemedDivider()
             }
             content
-            if !post.threadContinuesBelow || focusMode {
-                ThemedDivider()
-            }
+            // Every post ends with X's 1 pt separator, threads too: each paragraph reads as its
+            // own post. It is fainter than the 3 pt "you were here" bar.
+            ThemedDivider()
         }
         .background(Theme.background)
     }
