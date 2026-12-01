@@ -799,6 +799,36 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertTrue(books.matching(NSPredicate(format: "label BEGINSWITH %@", firstTitle)).firstMatch.exists)
     }
 
+    func testSelectBooksAndDeleteThemTogether() {
+        let app = launch(sampleBooks: true)
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        tab(app, "Library")
+        let select = app.buttons["library.select"].firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        let selectAll = app.buttons["library.selectAll"].firstMatch
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "Select mode shows its bar")
+        let delete = app.buttons["library.deleteSelected"].firstMatch
+        XCTAssertFalse(delete.isEnabled, "Nothing ticked yet")
+
+        selectAll.tap()
+        waitForLabel(delete, "Delete (2)")
+        waitForLabel(selectAll, "Deselect All")
+        selectAll.tap()
+        waitForLabel(delete, "Delete")
+        app.cells.element(boundBy: 0).tap()
+        waitForLabel(delete, "Delete (1)")
+        screenshot("40-library-select")
+        selectAll.tap()
+        waitForLabel(delete, "Delete (2)")
+
+        delete.tap()
+        let confirm = app.buttons["Delete 2 Books"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Deleting asks first")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Your library is empty"].waitForExistence(timeout: 10), "Both books are gone")
+    }
+
     func testChooseBooksMixesOnlyTheChosenBooks() {
         let app = launch(sampleBooks: true)
         XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
@@ -830,13 +860,12 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertEqual(app.buttons["choose.done"].label, "Mix 2 Books")
         let saveShelf = app.buttons["choose.saveShelf"].firstMatch
         saveShelf.tap()
-        let alert = app.alerts.firstMatch
-        if !alert.waitForExistence(timeout: 3) { saveShelf.tap() }
-        XCTAssertTrue(alert.waitForExistence(timeout: 5), "Save as Shelf asks for a name")
-        let name = alert.textFields.firstMatch
+        let name = app.textFields["choose.shelfName"].firstMatch
+        if !name.waitForExistence(timeout: 3) { saveShelf.tap() }
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "Save as Shelf asks for a name")
         name.tap()
         name.typeText("Evening")
-        alert.buttons["Save"].tap()
+        app.buttons["name.save"].firstMatch.tap()
         waitForValue(app.buttons["Feed mode"].firstMatch, "Shelf: Evening")
     }
 
@@ -928,14 +957,15 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertTrue(newShelf.waitForExistence(timeout: 5))
         screenshot("25-shelves-empty")
         newShelf.tap()
-        let alert = app.alerts.firstMatch
+        let name = app.textFields["shelf.name"].firstMatch
         // iOS 17 can drop the first tap right after a tab switch; it is tried once more.
-        if !alert.waitForExistence(timeout: 3) { newShelf.tap() }
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        let name = alert.textFields.firstMatch
+        if !name.waitForExistence(timeout: 3) { newShelf.tap() }
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "New Shelf asks for a name in a sheet")
+        XCTAssertGreaterThanOrEqual(name.frame.height, 40, "The name field is large")
         name.tap()
         name.typeText("Favourites")
-        alert.buttons["Create"].tap()
+        XCTAssertEqual(name.value as? String, "Favourites", "The typed name shows")
+        app.buttons["name.save"].firstMatch.tap()
 
         // The new shelf opens; add a book.
         let add = app.buttons["shelf.empty.add"]

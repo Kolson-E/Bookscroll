@@ -119,8 +119,14 @@ final class LibraryStore: SegmentSource {
 
     /// Hides a book at once. `BookDeleter` then removes its rows.
     func markForDeletion(id: UUID) {
-        guard let book = book(id: id) else { return }
-        book.deletionPending = true
+        markForDeletion(ids: [id])
+    }
+
+    /// Hides the books with one save.
+    func markForDeletion(ids: [UUID]) {
+        let books = ids.compactMap { book(id: $0) }
+        guard !books.isEmpty else { return }
+        for book in books { book.deletionPending = true }
         cachedBooks = nil
         save()
     }

@@ -16,7 +16,7 @@ struct ReadingListView: View {
     @State private var newName = ""
     @State private var deleting: ReadingSet?
     @State private var isConfirmingClear = false
-    @State private var isPickingBooks = false
+    @State private var isImportingFolder = false
     @State private var isPasting = false
 
     private struct SetEdit: Identifiable {
@@ -86,7 +86,7 @@ struct ReadingListView: View {
                     }
                     .accessibilityIdentifier("readingList.addSet")
                     Button {
-                        isPickingBooks = true
+                        isImportingFolder = true
                     } label: {
                         Label("Import Books in Order\u{2026}", systemImage: "folder.badge.plus")
                     }
@@ -114,16 +114,7 @@ struct ReadingListView: View {
             .themedNavigationBar()
             .toolbar { toolbar }
             .safeAreaInset(edge: .bottom) { bottomBar }
-            .fileImporter(
-                isPresented: $isPickingBooks,
-                allowedContentTypes: [.folder] + BookFormat.importableTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                switch result {
-                case let .success(urls): app.importReadingList(urls)
-                case let .failure(error): app.readingListImportNote = error.localizedDescription
-                }
-            }
+            .readingListFolderImport(isPresented: $isImportingFolder, showsProblemsAsAlert: false)
             .sheet(isPresented: $isPasting) {
                 PasteReadingListSheet()
                     .environment(app)
@@ -137,15 +128,16 @@ struct ReadingListView: View {
                 )
                 .environment(app)
             }
-            .alert("Rename Set", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Name", text: $newName)
-                    .accessibilityIdentifier("readingList.setName")
-                Button("Rename") {
-                    if let set = renaming { app.readingList.rename(set.id, to: newName) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Leave it empty to call the set by its number.")
+            .nameSheet(
+                isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                title: String(localized: "Rename Set"),
+                initial: newName,
+                message: String(localized: "Leave it empty to call the set by its number."),
+                confirmTitle: String(localized: "Rename"),
+                allowsEmpty: true,
+                identifier: "readingList.setName"
+            ) { name in
+                if let set = renaming { app.readingList.rename(set.id, to: name) }
             }
             .confirmationDialog(
                 "Delete \u{201C}\(deleting.map { app.readingList.displayName(of: $0) } ?? "")\u{201D}?",

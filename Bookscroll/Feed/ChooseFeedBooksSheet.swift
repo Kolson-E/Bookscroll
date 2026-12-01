@@ -29,7 +29,6 @@ struct ChooseFeedBooksSheet: View {
     @State private var query = ""
     @State private var loaded = false
     @State private var isNamingShelf = false
-    @State private var shelfName = ""
 
     private var library: [Book] {
         LibraryArrangement.arrange(app.store.allBooks(), sort: .title)
@@ -93,16 +92,16 @@ struct ChooseFeedBooksSheet: View {
             .themedNavigationBar()
             .toolbar { toolbar }
             .safeAreaInset(edge: .bottom) { bottomBar }
-            .alert("Save as Shelf", isPresented: $isNamingShelf) {
-                TextField("Name", text: $shelfName)
-                    .accessibilityIdentifier("choose.shelfName")
-                Button("Save") {
-                    onSaveShelf(ShelfStore.newShelfName(shelfName), chosen)
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The shelf keeps these books, and the feed shows it.")
+            .nameSheet(
+                isPresented: $isNamingShelf,
+                title: String(localized: "Save as Shelf"),
+                message: String(localized: "The shelf keeps these books, and the feed shows it."),
+                confirmTitle: String(localized: "Save"),
+                allowsEmpty: true,
+                identifier: "choose.shelfName"
+            ) { name in
+                onSaveShelf(ShelfStore.newShelfName(name), chosen)
+                dismiss()
             }
         }
         .tint(Theme.accent)
@@ -167,7 +166,6 @@ struct ChooseFeedBooksSheet: View {
             HStack(spacing: 12) {
                 if chosen.count > 1 && purpose == .feed {
                     Button {
-                        shelfName = ""
                         isNamingShelf = true
                     } label: {
                         Text("Save as Shelf")

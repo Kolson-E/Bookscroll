@@ -57,6 +57,31 @@ enum ReadingListImport {
         return sortedSteps(groups)
     }
 
+    /// A file name without its leading order number: "01 Dune.epub", "1. Dune.epub",
+    /// "001 - Dune.epub" and "01_Dune.epub" become "Dune.epub". A name that is only a number,
+    /// or a number with no separator after it ("1984.txt"), stays as it is.
+    static func withoutOrderNumber(_ fileName: String) -> String {
+        guard let range = fileName.range(of: #"^\d+\s*[.)_\-–—:]*\s+|^\d+\s*[.)_\-–—:]+\s*"#, options: .regularExpression) else {
+            return fileName
+        }
+        let rest = String(fileName[range.upperBound...])
+        let stem = (rest as NSString).deletingPathExtension
+        let sameExtension = (rest as NSString).pathExtension == (fileName as NSString).pathExtension
+        return sameExtension && stem.contains(where: { $0.isLetter || $0.isNumber }) ? rest : fileName
+    }
+
+    /// The steps called by `name`: "Name" for one set, else "Name 1", "Name 2", …. An empty
+    /// name keeps the steps' own names.
+    static func named(_ steps: [Step], _ name: String) -> [Step] {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return steps }
+        return steps.enumerated().map { index, step in
+            var copy = step
+            copy.name = steps.count == 1 ? name : "\(name) \(index + 1)"
+            return copy
+        }
+    }
+
     private static func sortedSteps(_ groups: [(key: String, step: Step)]) -> [Step] {
         groups
             .enumerated()

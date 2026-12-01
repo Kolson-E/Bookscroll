@@ -39,7 +39,9 @@ final class ImportManager {
     private enum Source: Sendable {
         /// `scope`: the folder whose security scope covers the file (folder import and sync).
         /// `skipsDuplicates`: a book already in the library is not an error (sync).
-        case file(URL, scope: URL?, skipsDuplicates: Bool)
+        /// `stripsOrderNumber`: the file name's leading order number ("01 ") is not part of a
+        /// title taken from the file name.
+        case file(URL, scope: URL?, skipsDuplicates: Bool, stripsOrderNumber: Bool = false)
         case pasted(text: String, title: String, author: String)
         /// A new file for a book in the library: the new book takes over its place, marks,
         /// details and shelves.
@@ -62,12 +64,12 @@ final class ImportManager {
         self.container = container
     }
 
-    func enqueue(_ urls: [URL], scope: URL? = nil, skipsDuplicates: Bool = false, completion: ((Int, UUID?) -> Void)? = nil) {
+    func enqueue(_ urls: [URL], scope: URL? = nil, skipsDuplicates: Bool = false, stripsOrderNumber: Bool = false, completion: ((Int, UUID?) -> Void)? = nil) {
         guard !urls.isEmpty else { return }
         for (index, url) in urls.enumerated() {
             let job = Job(fileName: url.lastPathComponent)
             jobs.append(job)
-            queue.append((job.id, .file(url, scope: scope, skipsDuplicates: skipsDuplicates)))
+            queue.append((job.id, .file(url, scope: scope, skipsDuplicates: skipsDuplicates, stripsOrderNumber: stripsOrderNumber)))
             if let completion { completions[job.id] = { completion(index, $0) } }
         }
         start()
@@ -110,7 +112,7 @@ final class ImportManager {
             let source = next.source
             let coverFolder = self.coverFolder
             var skipsDuplicates = false
-            if case let .file(_, _, skips) = source { skipsDuplicates = skips }
+            if case let .file(_, _, skips, _) = source { skipsDuplicates = skips }
             let result: Result<UUID, Error> = await Task.detached(priority: .userInitiated) {
                 // A PDF reports each page: only whole percents reach the main thread, so a
                 // large import does not flood it with updates.
@@ -122,12 +124,13 @@ final class ImportManager {
                     }
                 }
                 switch source {
-                case let .file(url, scope, _):
+                case let .file(url, scope, _, stripsNumber):
                     // A file handed over by another app is a copy in Documents/Inbox. It is
                     // removed whatever the outcome; the user's original stays where it was.
                     defer { FileStaging.removeIfInboxCopy(url) }
                     do {
-                        let staged = try FileStaging.stage(url, scope: scope)
+                        let name = stripsNumber ? ReadingListImport.withoutOrderNumber(url.lastPathComponent) : nil
+                        let staged = try FileStaging.stage(url, scope: scope, as: name)
                         defer { FileStaging.cleanUp(staged) }
                         return .success(try BookImporter.importBook(at: staged, into: container, progress: progress))
                     } catch {
@@ -201,7 +204,8 @@ final class ImportManager {
 /// Copies a picked file into the app's temporary folder, inside its security scope.
 enum FileStaging {
     /// `scope` is the folder the file was found in, when the file's access comes from it.
-    static func stage(_ url: URL, scope: URL? = nil) throws -> URL {
+    /// `name` renames the copy (the title of a book without one comes from the file name).
+    static func stage(_ url: URL, scope: URL? = nil, as name: String? = nil) throws -> URL {
         let scoped = scope ?? url
         let accessing = scoped.startAccessingSecurityScopedResource()
         defer { if accessing { scoped.stopAccessingSecurityScopedResource() } }
@@ -209,7 +213,7 @@ enum FileStaging {
             .appendingPathComponent(stagingPrefix + UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let destination = folder.appendingPathComponent(url.lastPathComponent)
+            let destination = folder.appendingPathComponent(name ?? url.lastPathComponent)
             var coordinationError: NSError?
             var copyError: Error?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinationError) { readableURL in

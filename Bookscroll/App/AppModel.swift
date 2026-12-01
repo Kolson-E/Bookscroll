@@ -235,6 +235,10 @@ final class AppModel {
     /// Post whose text is shown for "Look up a word".
     var lookUpPost: FeedPost?
     private(set) var libraryVersion = 0
+    /// Changes only when books arrive from another context (imports, restore): the Library list
+    /// is then built again to re-run its query. Deleting, finishing or editing a book leaves it,
+    /// so the list keeps its scroll position.
+    private(set) var libraryListVersion = 0
     var errorMessage: String?
     /// Books being imported into the reading list (Import Books in Order); nil when none.
     var readingListImport: ReadingListImportProgress?
@@ -316,7 +320,8 @@ final class AppModel {
             importer?.enqueue(urls, scope: folder, skipsDuplicates: true)
         }
         // Finish deletions that were cut short when the app last stopped.
-        resumedDeletions = BookDeleter.pendingBookIDs(in: container.mainContext).map { runDeletion(of: $0) }
+        let pending = BookDeleter.pendingBookIDs(in: container.mainContext)
+        resumedDeletions = pending.isEmpty ? [] : [runDeletion(of: pending)]
         // Index books from before the index existed, or after its file was lost.
         syncSearchIndex()
         derivedBackfill = runDerivedBackfill()
@@ -402,7 +407,7 @@ final class AppModel {
             if !author.isEmpty { book.author = author }
         }
         store.save()
-        libraryDidChange()
+        libraryDidChange(resetsList: false)
     }
 
     /// Uses a photo (any image data) as the book's avatar. Returns false when it is not an image.
@@ -582,12 +587,13 @@ final class AppModel {
         }
     }
 
-    func libraryDidChange() {
+    func libraryDidChange(resetsList: Bool = true) {
         pendingLibraryChange?.cancel()
         pendingLibraryChange = nil
         lastLibraryChange = .now
         store.invalidateBooks()
         libraryVersion += 1
+        if resetsList { libraryListVersion += 1 }
         feed.reloadBooks()
         marks.reload()
         refreshCoverChoices()
@@ -811,39 +817,57 @@ final class AppModel {
     /// Returns the background deletion, so callers (tests) can wait for it.
     @discardableResult
     func deleteBook(id: UUID) -> Task<Void, Never>? {
-        guard store.book(id: id)?.deletionPending == false else { return nil }
-        store.markForDeletion(id: id)
-        feed.removeBook(id)
+        deleteBooks(ids: [id])
+    }
+
+    /// Deletes several books as one change: one save hides them all, the feed and marks update
+    /// once, one background task removes their rows in turn, and the app refreshes once at the
+    /// end. Returns nil when none of them is left to delete.
+    @discardableResult
+    func deleteBooks(ids: [UUID]) -> Task<Void, Never>? {
+        var seen = Set<UUID>()
+        let targets = ids.filter { seen.insert($0).inserted && store.book(id: $0)?.deletionPending == false }
+        guard !targets.isEmpty else { return nil }
+        store.markForDeletion(ids: targets)
+        feed.removeBooks(Set(targets))
         marks.reload()
-        return runDeletion(of: id)
+        return runDeletion(of: targets)
     }
 
     @discardableResult
-    private func runDeletion(of id: UUID) -> Task<Void, Never> {
+    private func runDeletion(of ids: [UUID]) -> Task<Void, Never> {
         let container = self.container
         let storeURL = storageLocations.database
         return Task {
-            let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
+            let results: [UUID: Result<Void, Error>] = await Task.detached(priority: .userInitiated) {
                 let context = ModelContext(container)
                 context.autosaveEnabled = false
-                let result = Result { try BookDeleter.delete(bookID: id, in: context) }
-                // The book's space goes back to the phone (see `LibraryCompactor`).
+                var results: [UUID: Result<Void, Error>] = [:]
+                for id in ids {
+                    results[id] = Result { try BookDeleter.delete(bookID: id, in: context) }
+                }
+                // The books' space goes back to the phone (see `LibraryCompactor`), once.
                 if let storeURL { LibraryCompactor.releaseFreePages(storeURL: storeURL) }
-                return result
+                return results
             }.value
-            if case let .failure(error) = result {
-                errorMessage = "The book could not be deleted: \(error.localizedDescription)"
+            let failed = ids.filter { if case .failure = results[$0] { return true } else { return false } }
+            if let first = failed.first, case let .failure(error) = results[first] {
+                errorMessage = failed.count == 1
+                    ? "The book could not be deleted: \(error.localizedDescription)"
+                    : "\(failed.count) books could not be deleted: \(error.localizedDescription)"
             }
-            store.forgetBook(id: id)
-            shelves.removeEverywhere(id)
-            readingList.removeEverywhere(id)
-            CoverStore.removeAll(bookID: id, in: CoverCache.shared.folder)
-            CoverCache.shared.invalidate(id)
-            BookImageStore.remove(bookID: id, in: BookImageCache.shared.root)
-            BookImageCache.shared.invalidate(id)
-            // Only once the rows are gone: a book whose deletion failed still needs its text.
-            if case .success = result { BookTextStore.remove(bookID: id) }
-            libraryDidChange()
+            for id in ids {
+                store.forgetBook(id: id)
+                shelves.removeEverywhere(id)
+                readingList.removeEverywhere(id)
+                CoverStore.removeAll(bookID: id, in: CoverCache.shared.folder)
+                CoverCache.shared.invalidate(id)
+                BookImageStore.remove(bookID: id, in: BookImageCache.shared.root)
+                BookImageCache.shared.invalidate(id)
+                // Only once the rows are gone: a book whose deletion failed still needs its text.
+                if case .success = results[id] { BookTextStore.remove(bookID: id) }
+            }
+            libraryDidChange(resetsList: false)
         }
     }
 

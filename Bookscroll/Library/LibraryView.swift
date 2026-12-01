@@ -13,9 +13,12 @@ struct LibraryView: View {
     @State private var detailsTarget: DetailsTarget?
     /// The book that goes on a shelf made from its menu.
     @State private var newShelfBookID: UUID?
-    @State private var newShelfName = ""
     @State private var isPasting = false
     @State private var showsStats = false
+    /// Select mode: tick books, then delete them together.
+    @State private var isSelecting = false
+    @State private var isImportingReadingList = false
+    @State private var selection: Set<UUID> = []
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isFiltered: Bool { status != .all || format != .all }
@@ -25,11 +28,14 @@ struct LibraryView: View {
             Group {
                 if trimmedQuery.isEmpty {
                     // A new identity re-runs the @Query after a background import has saved.
-                    BookList(sort: sort, status: $status, format: $format, detailsTarget: $detailsTarget) { bookID in
-                        newShelfName = ""
+                    BookList(
+                        sort: sort, status: $status, format: $format, detailsTarget: $detailsTarget,
+                        isSelecting: $isSelecting, selection: $selection
+                    ) { bookID in
                         newShelfBookID = bookID
                     }
-                        .id(app.libraryVersion)
+                    // Only imports and restores build the list again (deleting keeps the place).
+                    .id(app.libraryListVersion)
                 } else {
                     LibrarySearchResults(query: trimmedQuery)
                 }
@@ -47,17 +53,19 @@ struct LibraryView: View {
                 StatsView()
                     .environment(app)
             }
-            .alert("New Shelf", isPresented: isNamingShelf) {
-                TextField("Name", text: $newShelfName)
-                Button("Create") {
-                    if let id = newShelfBookID {
-                        app.shelves.create(name: ShelfStore.newShelfName(newShelfName), bookIDs: [id])
-                    }
+            .nameSheet(
+                isPresented: isNamingShelf,
+                title: String(localized: "New Shelf"),
+                message: String(localized: "The book goes on the new shelf."),
+                confirmTitle: String(localized: "Create"),
+                allowsEmpty: true,
+                identifier: "shelf.name"
+            ) { name in
+                if let id = newShelfBookID {
+                    app.shelves.create(name: ShelfStore.newShelfName(name), bookIDs: [id])
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The book goes on the new shelf.")
             }
+            .readingListFolderImport(isPresented: $isImportingReadingList, showsProblemsAsAlert: true)
             .navigationTitle("Library")
             .themedNavigationBar()
             .toolbar {
@@ -73,6 +81,18 @@ struct LibraryView: View {
                     .accessibilityHint("Shows your reading time, speed and time left")
                     .accessibilityIdentifier("library.stats")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isSelecting ? String(localized: "Done") : String(localized: "Select")) {
+                        withAnimation {
+                            isSelecting.toggle()
+                            selection = []
+                        }
+                    }
+                    .disabled(!isSelecting && !trimmedQuery.isEmpty)
+                    .accessibilityHint(isSelecting ? "Leaves select mode" : "Tick several books to delete them together")
+                    .accessibilityIdentifier("library.select")
+                }
+                if !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         isPasting = true
@@ -95,12 +115,20 @@ struct LibraryView: View {
                             Label("Choose Files", systemImage: "folder")
                         }
                         .keyboardShortcut("o", modifiers: .command)
+                        Button {
+                            isImportingReadingList = true
+                        } label: {
+                            Label("Folder as Reading List\u{2026}", systemImage: "list.number")
+                        }
+                        .accessibilityHint("Imports a folder's books and puts them in the reading list in name order")
+                        .accessibilityIdentifier("library.importReadingList")
                     } label: {
                         Label("Import", systemImage: "plus")
                     }
                     .accessibilityLabel("Import books")
-                    .accessibilityHint("Find books on this iPhone, or choose files")
+                    .accessibilityHint("Find books on this iPhone, choose files, or import a folder as a reading list")
                     .accessibilityIdentifier("library.import")
+                }
                 }
             }
         }
@@ -163,8 +191,11 @@ private struct BookList: View {
     @Binding var status: LibraryStatusFilter
     @Binding var format: LibraryFormatFilter
     @Binding var detailsTarget: DetailsTarget?
+    @Binding var isSelecting: Bool
+    @Binding var selection: Set<UUID>
     /// Asks for a shelf name; the book goes on the new shelf.
     let onNewShelf: (UUID) -> Void
+    @State private var isConfirmingDelete = false
 
     private var books: [Book] {
         LibraryArrangement.arrange(allBooks, sort: sort, status: status, format: format)
@@ -174,7 +205,7 @@ private struct BookList: View {
 
     var body: some View {
         let books = self.books
-        List {
+        List(selection: isSelecting ? $selection : nil) {
             if !app.importer.jobs.isEmpty {
                 Section {
                     SectionHeader("Importing")
@@ -196,14 +227,33 @@ private struct BookList: View {
             Section {
                 ForEach(books) { book in
                     BookRow(book: book)
+                        .tag(book.id)
                         .listRowBackground(Theme.background)
                         .contextMenu { bookMenu(for: book) }
                 }
                 .onDelete { offsets in
-                    let ids = offsets.map { books[$0].id }
-                    for id in ids { app.deleteBook(id: id) }
+                    app.deleteBooks(ids: offsets.map { books[$0].id })
                 }
             }
+        }
+        .environment(\.editMode, .constant(isSelecting ? .active : .inactive))
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting { selectionBar(books) }
+        }
+        .confirmationDialog(
+            selection.count == 1 ? String(localized: "Delete 1 book?") : String(localized: "Delete \(selection.count) books?"),
+            isPresented: $isConfirmingDelete,
+            titleVisibility: .visible
+        ) {
+            Button(selection.count == 1 ? String(localized: "Delete Book") : String(localized: "Delete \(selection.count) Books"), role: .destructive) {
+                let ids = books.map(\.id).filter { selection.contains($0) }
+                app.deleteBooks(ids: ids)
+                selection = []
+                isSelecting = false
+            }
+            .accessibilityIdentifier("library.confirmDelete")
+        } message: {
+            Text("Their places, bookmarks and highlights go too. The files in Files stay.")
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -251,6 +301,36 @@ private struct BookList: View {
                 }
             }
         }
+    }
+}
+
+extension BookList {
+    /// Select mode's bar: select or deselect every shown book, and delete the ticked ones.
+    func selectionBar(_ books: [Book]) -> some View {
+        let shown = Set(books.map(\.id))
+        let allSelected = !shown.isEmpty && shown.isSubset(of: selection)
+        let count = selection.intersection(shown).count
+        return HStack {
+            Button(allSelected ? String(localized: "Deselect All") : String(localized: "Select All")) {
+                selection = allSelected ? selection.subtracting(shown) : selection.union(shown)
+            }
+            .disabled(shown.isEmpty)
+            .accessibilityIdentifier("library.selectAll")
+            Spacer()
+            Button(role: .destructive) {
+                isConfirmingDelete = true
+            } label: {
+                Text(count == 0 ? String(localized: "Delete") : String(localized: "Delete (\(count))"))
+                    .fontWeight(.semibold)
+            }
+            .disabled(count == 0)
+            .accessibilityIdentifier("library.deleteSelected")
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Theme.background)
+        .overlay(alignment: .top) { ThemedDivider() }
     }
 }
 

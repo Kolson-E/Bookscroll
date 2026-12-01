@@ -6,7 +6,7 @@ struct ShelvesView: View {
     @Environment(AppModel.self) private var app
     @State private var path: [UUID] = []
     @State private var isNaming = false
-    @State private var newName = ""
+    @State private var isImportingFolder = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -58,25 +58,30 @@ struct ShelvesView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { startNaming() } label: {
-                        Label("New Shelf", systemImage: "plus")
+                    Menu {
+                        Button { startNaming() } label: {
+                            Label("New Shelf", systemImage: "square.stack")
+                        }
+                        .accessibilityIdentifier("shelves.newShelf")
+                        Button { isImportingFolder = true } label: {
+                            Label("Reading List from Folder\u{2026}", systemImage: "folder.badge.plus")
+                        }
+                        .accessibilityIdentifier("shelves.readingListFromFolder")
+                    } label: {
+                        Label("New", systemImage: "plus")
                     }
+                    .accessibilityHint("A new shelf, or a reading list from a folder")
                     .accessibilityIdentifier("shelves.new")
                 }
             }
-            .alert("New Shelf", isPresented: $isNaming) {
-                TextField("Name", text: $newName)
-                    .accessibilityIdentifier("shelf.name")
-                Button("Create") {
-                    if let id = app.shelves.create(name: ShelfStore.newShelfName(newName)) { path = [id] }
-                }
-                Button("Cancel", role: .cancel) {}
+            .nameSheet(isPresented: $isNaming, title: String(localized: "New Shelf"), confirmTitle: String(localized: "Create"), allowsEmpty: true, identifier: "shelf.name") { name in
+                if let id = app.shelves.create(name: ShelfStore.newShelfName(name)) { path = [id] }
             }
+            .readingListFolderImport(isPresented: $isImportingFolder, showsProblemsAsAlert: true)
         }
     }
 
     private func startNaming() {
-        newName = ""
         isNaming = true
     }
 }
@@ -289,11 +294,8 @@ struct ShelfDetailView: View {
             ShelfMembersSheet(shelfID: shelfID)
                 .environment(app)
         }
-        .alert("Rename Shelf", isPresented: $isRenaming) {
-            TextField("Name", text: $newName)
-            Button("Rename") { app.shelves.rename(shelfID, to: newName) }
-                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button("Cancel", role: .cancel) {}
+        .nameSheet(isPresented: $isRenaming, title: String(localized: "Rename Shelf"), initial: newName, confirmTitle: String(localized: "Rename"), identifier: "shelf.rename") { name in
+            app.shelves.rename(shelfID, to: name)
         }
         .confirmationDialog("Delete \u{201C}\(shelf?.name ?? "")\u{201D}?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete Shelf", role: .destructive) {

@@ -281,13 +281,18 @@ final class FeedViewModel {
 
     /// Takes a book out of the feed right away (before it is deleted).
     func removeBook(_ id: UUID) {
+        removeBooks([id])
+    }
+
+    /// Takes the books out of the feed at once (they are being deleted).
+    func removeBooks(_ ids: Set<UUID>) {
         settleNow()
-        guard let engine else { return }
-        let remaining = books.filter { $0.id != id }
-        if case let .single(selected) = mode, selected == id {
+        guard let engine, !ids.isEmpty else { return }
+        let remaining = books.filter { !ids.contains($0.id) }
+        if case let .single(selected) = mode, ids.contains(selected) {
             books = remaining
             mode = .mix
-            rebuild(excluding: id)
+            rebuild(excluding: selected)
             return
         }
         engine.updateBooks(remaining)

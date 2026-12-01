@@ -12,14 +12,14 @@ extension AppModel {
     /// Imports picked books and folders into the library and puts them in the reading list in
     /// order (`ReadingListImport`). A book already in the library is used as it is. Each book
     /// joins its set as soon as it is imported, so the list fills in order.
-    func importReadingList(_ picked: [URL]) {
+    func importReadingList(_ picked: [URL], name: String = "") {
         guard !picked.isEmpty else { return }
         var accessing: [URL] = []
         for url in picked where url.startAccessingSecurityScopedResource() { accessing.append(url) }
-        let steps = ReadingListImport.steps(picked: picked) { url in
+        let steps = ReadingListImport.named(ReadingListImport.steps(picked: picked) { url in
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
             return FolderScan.bookFiles(in: url, includingNotDownloaded: true).map(\.url)
-        }
+        }, name)
         for url in accessing { url.stopAccessingSecurityScopedResource() }
 
         let count = steps.reduce(0) { $0 + $1.files.count }
@@ -34,7 +34,7 @@ extension AppModel {
         for step in steps {
             let target = ReadingSetTarget(name: step.name)
             let files = step.files
-            importer.enqueue(files, scope: step.scope, skipsDuplicates: true) { [weak self] index, bookID in
+            importer.enqueue(files, scope: step.scope, skipsDuplicates: true, stripsOrderNumber: true) { [weak self] index, bookID in
                 self?.readingListBookArrived(bookID, fileName: files[index].lastPathComponent, target: target)
             }
         }

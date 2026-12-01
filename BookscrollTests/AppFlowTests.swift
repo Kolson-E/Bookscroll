@@ -180,6 +180,24 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(app.libraryVersion, 1)
     }
 
+    func testDeletingSeveralBooksIsOneChangeThatKeepsTheLibraryListInPlace() async throws {
+        let (app, ids) = try makeApp(books: [("Keep", 30), ("Drop A", 30), ("Drop B", 30)])
+        let listVersion = app.libraryListVersion
+        let version = app.libraryVersion
+        let task = app.deleteBooks(ids: [ids[1], ids[2], ids[1]])
+        XCTAssertNotNil(task)
+        XCTAssertEqual(app.store.feedBooks().map(\.id), [ids[0]], "Both hidden at once")
+        XCTAssertEqual(app.feed.books.map(\.id), [ids[0]])
+        XCTAssertNil(app.deleteBooks(ids: [ids[1], ids[2]]), "Already on their way out")
+        _ = await task?.value
+        XCTAssertEqual(try Fixtures.segmentCount(bookID: ids[1], in: app.container), 0)
+        XCTAssertEqual(try Fixtures.segmentCount(bookID: ids[2], in: app.container), 0)
+        XCTAssertGreaterThan(try Fixtures.segmentCount(bookID: ids[0], in: app.container), 0)
+        XCTAssertEqual(app.libraryVersion, version + 1, "One refresh for the whole batch")
+        XCTAssertEqual(app.libraryListVersion, listVersion, "The Library list is not built again, so it keeps its scroll position")
+        XCTAssertNil(app.errorMessage)
+    }
+
     func testAnInterruptedDeletionFinishesAtLaunch() async throws {
         let container = try Fixtures.makeContainer()
         let keep = try Fixtures.writeBook(title: "Keep", paragraphs: 20, into: ModelContext(container))

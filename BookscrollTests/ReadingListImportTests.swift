@@ -56,6 +56,30 @@ final class ReadingListImportTests: XCTestCase {
         XCTAssertEqual(one.count, 2)
     }
 
+    func testAReadingPlanFolderIsOrderedByItsFileNumbers() {
+        // A ten-year plan: numbered files, read one after another in number order.
+        let files = ["100 Ulysses.epub", "002 Plato's Apology.epub", "010 The Odyssey.epub", "003 Plato's Republic.epub", "9 Beowulf.pdf"]
+            .map(file)
+        let steps = ReadingListImport.steps(folder: root, files: files)
+        XCTAssertEqual(steps.map { $0.files[0].lastPathComponent },
+                       ["002 Plato's Apology.epub", "003 Plato's Republic.epub", "9 Beowulf.pdf", "010 The Odyssey.epub", "100 Ulysses.epub"])
+        XCTAssertTrue(steps.allSatisfy { $0.files.count == 1 }, "One book per set: read in order, not mixed")
+        XCTAssertEqual(ReadingListImport.named(steps, "Ten-Year Plan").map(\.name).prefix(3), ["Ten-Year Plan 1", "Ten-Year Plan 2", "Ten-Year Plan 3"])
+        XCTAssertEqual(ReadingListImport.named(Array(steps.prefix(1)), " Plan ").map(\.name), ["Plan"], "One set: just the name")
+        XCTAssertEqual(ReadingListImport.named(steps, "  ").map(\.name), steps.map(\.name), "No name: the folder's own names")
+    }
+
+    func testTheOrderNumberIsNotPartOfAFileNameTitle() {
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("002 Plato's Apology.epub"), "Plato's Apology.epub")
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("1. Dune.txt"), "Dune.txt")
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("001 - Emma - Jane Austen.md"), "Emma - Jane Austen.md")
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("07_Walden.txt"), "Walden.txt")
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("003 2001 A Space Odyssey.txt"), "2001 A Space Odyssey.txt", "Only the first number goes")
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("1984.txt"), "1984.txt", "A title that is a number stays")
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("12.txt"), "12.txt")
+        XCTAssertEqual(ReadingListImport.withoutOrderNumber("Emma.epub"), "Emma.epub")
+    }
+
     // MARK: Text
 
     func testParseReadsSetsLinesAndMarks() {
@@ -181,7 +205,7 @@ final class ReadingListImportTests: XCTestCase {
         XCTAssertNil(app.readingListImportNote)
         let titles = app.readingList.sets.map { set in set.bookIDs.compactMap { app.store.book(id: $0)?.title } }
         XCTAssertEqual(app.readingList.sets.map(\.name), ["1 Pair", "", ""])
-        XCTAssertEqual(titles, [["a First", "b Second"], ["2 Beta"], ["10 Gamma"]])
+        XCTAssertEqual(titles, [["a First", "b Second"], ["Beta"], ["Gamma"]], "File-name titles leave out the order number")
 
         // The same folder again: the books are already there, so the same books form new sets
         // (each book moves to its new set) and nothing is imported twice.
