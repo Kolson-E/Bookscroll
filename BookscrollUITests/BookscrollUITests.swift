@@ -847,10 +847,9 @@ final class BookscrollUITests: XCTestCase {
         // Select mode in the Shelves tab: Select All, then delete.
         tab(app, "Shelves")
         let back = app.navigationBars.buttons.element(boundBy: 0)
-        if back.waitForExistence(timeout: 3), !app.buttons["shelves.select"].exists { back.tap() }
-        let select = app.buttons["shelves.select"].firstMatch
-        XCTAssertTrue(select.waitForExistence(timeout: 5))
-        select.tap()
+        if back.waitForExistence(timeout: 3), !app.buttons["shelves.new"].exists { back.tap() }
+        // Select is a choice in the + menu.
+        openToolbarMenu(app, "shelves.new", choice: "Select").tap()
         let selectAll = app.buttons["shelves.selectAll"].firstMatch
         let delete = app.buttons["shelves.deleteSelected"].firstMatch
         XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "Select mode shows its bar")
@@ -864,6 +863,7 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Deleting asks first")
         confirm.tap()
         XCTAssertTrue(app.buttons["shelves.empty.new"].waitForExistence(timeout: 10), "The plan is gone")
+        XCTAssertFalse(app.buttons["shelves.doneSelecting"].exists, "Deleting ends select mode")
         tab(app, "Feed")
         waitForValue(app.buttons["Feed mode"].firstMatch, "Mix all books")
     }

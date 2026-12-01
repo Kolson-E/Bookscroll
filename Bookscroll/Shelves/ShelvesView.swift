@@ -107,25 +107,23 @@ struct ShelvesView: View {
                 ReadingPlanDetailView(planID: route.id)
             }
             .toolbar {
-                if !allIDs.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(isSelecting ? String(localized: "Done") : String(localized: "Select")) {
-                            withAnimation {
-                                isSelecting.toggle()
-                                selection = []
-                            }
-                        }
-                        .accessibilityHint(isSelecting ? "Leaves select mode" : "Tick several plans or shelves to delete them together")
-                        .accessibilityIdentifier("shelves.select")
-                    }
-                }
                 if !isSelecting && !allIDs.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         EditButton()
                     }
                 }
-                if !isSelecting {
-                    ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if isSelecting {
+                        Button(String(localized: "Done")) {
+                            withAnimation {
+                                isSelecting = false
+                                selection = []
+                            }
+                        }
+                        .fontWeight(.semibold)
+                        .accessibilityHint("Leaves select mode")
+                        .accessibilityIdentifier("shelves.doneSelecting")
+                    } else {
                         Menu {
                             Button { startNaming() } label: {
                                 Label("New Shelf", systemImage: "square.stack")
@@ -135,10 +133,22 @@ struct ShelvesView: View {
                                 Label("Reading Plan from Folder\u{2026}", systemImage: "books.vertical")
                             }
                             .accessibilityIdentifier("shelves.planFromFolder")
+                            if !allIDs.isEmpty {
+                                Divider()
+                                Button {
+                                    withAnimation {
+                                        selection = []
+                                        isSelecting = true
+                                    }
+                                } label: {
+                                    Label("Select", systemImage: "checkmark.circle")
+                                }
+                                .accessibilityIdentifier("shelves.select")
+                            }
                         } label: {
                             Label("New", systemImage: "plus")
                         }
-                        .accessibilityHint("A new shelf, or a reading plan from a folder")
+                        .accessibilityHint("A new shelf, a reading plan from a folder, or select plans and shelves")
                         .accessibilityIdentifier("shelves.new")
                     }
                 }
