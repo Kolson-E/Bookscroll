@@ -69,6 +69,16 @@ final class BookscrollUITests: XCTestCase {
             if (0..<width).contains(where: { max(data[row + $0 * 4], data[row + $0 * 4 + 1], data[row + $0 * 4 + 2]) > 128 }) { rows.append(y) }
         }
         guard let first = rows.first, let last = rows.last else { return nil }
+        var runs: [String] = []
+        var start = first, previous = first
+        for y in rows.dropFirst() + [Int.max] {
+            if y != previous + 1 {
+                runs.append(String(format: "%.1f-%.1f", (pixels.minY + CGFloat(start)) / scale, (pixels.minY + CGFloat(previous + 1)) / scale))
+                start = y
+            }
+            previous = y
+        }
+        print("DEBUG: ink runs \(runs.joined(separator: ", "))")
         return (pixels.minY + CGFloat(first)) / scale...(pixels.minY + CGFloat(last + 1)) / scale
     }
 
@@ -1110,6 +1120,8 @@ final class BookscrollUITests: XCTestCase {
         let feedTab = app.tabBars.buttons["Feed"].firstMatch.frame
         let ink = inkExtent(app, in: feedTab.insetBy(dx: 4, dy: 0))
         print("DEBUG: tab bar button \(feedTab), icon ink \(String(describing: ink))")
+        let libraryTab = app.tabBars.buttons["Library"].firstMatch.frame
+        print("DEBUG: library button \(libraryTab), icon ink \(String(describing: inkExtent(app, in: libraryTab.insetBy(dx: 4, dy: 0))))")
         XCTAssertNotNil(ink, "The Feed icon is drawn")
         if let ink {
             XCTAssertLessThanOrEqual(ink.upperBound - ink.lowerBound, 30, "Only an icon, no name under it")
