@@ -60,6 +60,8 @@ final class FolderSyncTests: XCTestCase {
         try file(".git/config.txt")
         try file(".Remote Book.epub.icloud")
         XCTAssertEqual(names(FolderScan.bookFiles(in: folder)), ["a.epub", "Novels/b.txt", "Novels/Deep/c.MD"])
+        XCTAssertEqual(names(FolderScan.contents(of: folder, includingNotDownloaded: false).others), ["notes.docx"],
+                       "Files in other formats are listed, hidden files are not")
     }
 
     func testICloudPlaceholderNames() {

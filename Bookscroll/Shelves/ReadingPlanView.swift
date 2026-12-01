@@ -113,6 +113,22 @@ struct ReadingPlanDetailView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("plan.importProgress")
                     }
+                    if let report = plan.importReport, !report.notAdded.isEmpty {
+                        NavigationLink {
+                            PlanImportReportView(planID: planID)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(report.notAdded.count) of \(report.found) files not added")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.orange)
+                                Text("See which files, and why")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.secondaryText)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .accessibilityIdentifier("plan.notAdded")
+                    }
                 }
                 .listRowBackground(Theme.secondaryBackground)
             }
@@ -175,7 +191,7 @@ struct ReadingPlanDetailView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .overlay {
-            if books.isEmpty && app.planImport == nil {
+            if books.isEmpty && app.planImport == nil && plan?.importReport?.notAdded.isEmpty != false {
                 ContentUnavailableView {
                     Label("No books in this plan", systemImage: "books.vertical")
                 } description: {
@@ -257,6 +273,59 @@ struct ReadingPlanDetailView: View {
         feedPlanID = planID.uuidString
         feedModeRaw = FeedModeChoice.planTag
         app.selectedTab = .feed
+    }
+}
+
+/// The files of the plan's folder import that are not in the plan, each with the reason.
+@MainActor
+struct PlanImportReportView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let planID: UUID
+
+    var body: some View {
+        let report = app.readingPlans.plan(id: planID)?.importReport
+        let items = (report?.notAdded ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        List {
+            Section {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.primaryText)
+                        Text(item.reason)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .padding(.vertical, 2)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("plan.notAdded.item")
+                }
+            } header: {
+                if let report {
+                    Text("\(report.notAdded.count) of \(report.found) files not added")
+                }
+            } footer: {
+                Text("Bookscroll reads EPUB, PDF, text, Markdown, HTML and RTF files. When you have a file in one of these formats, add it in the Library tab, then put it in the plan with Add or Remove Books.")
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            .listRowBackground(Theme.secondaryBackground)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Not Added")
+        .navigationBarTitleDisplayMode(.inline)
+        .themedNavigationBar()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Clear") {
+                    app.readingPlans.setImportReport(nil, of: planID)
+                    dismiss()
+                }
+                .accessibilityHint("Removes this list from the plan")
+                .accessibilityIdentifier("plan.notAdded.clear")
+            }
+        }
     }
 }
 

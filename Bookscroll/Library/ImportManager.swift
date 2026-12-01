@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftData
 import UIKit
+import ZIPFoundation
 
 /// Imports files one after another. Parsing and storing run on a background task;
 /// progress and errors are published on the main actor.
@@ -52,6 +53,8 @@ final class ImportManager {
     /// Called when a job ends: the book's id (also the library's copy of a duplicate), or nil
     /// when the file could not be imported.
     @ObservationIgnored private var completions: [UUID: (UUID?) -> Void] = [:]
+    /// Called before the completion when a job fails (not for a duplicate): why.
+    @ObservationIgnored private var failures: [UUID: (String) -> Void] = [:]
     @ObservationIgnored private var isRunning = false
     /// More files wait after the one being imported.
     var hasQueuedWork: Bool { !queue.isEmpty }
@@ -64,13 +67,17 @@ final class ImportManager {
         self.container = container
     }
 
-    func enqueue(_ urls: [URL], scope: URL? = nil, skipsDuplicates: Bool = false, stripsOrderNumber: Bool = false, completion: ((Int, UUID?) -> Void)? = nil) {
+    /// `failure` gets the index of a file that could not be imported and the reason, just
+    /// before `completion` gets nil for it.
+    func enqueue(_ urls: [URL], scope: URL? = nil, skipsDuplicates: Bool = false, stripsOrderNumber: Bool = false,
+                 completion: ((Int, UUID?) -> Void)? = nil, failure: ((Int, String) -> Void)? = nil) {
         guard !urls.isEmpty else { return }
         for (index, url) in urls.enumerated() {
             let job = Job(fileName: url.lastPathComponent)
             jobs.append(job)
             queue.append((job.id, .file(url, scope: scope, skipsDuplicates: skipsDuplicates, stripsOrderNumber: stripsOrderNumber)))
             if let completion { completions[job.id] = { completion(index, $0) } }
+            if let failure { failures[job.id] = { failure(index, $0) } }
         }
         start()
     }
@@ -156,6 +163,7 @@ final class ImportManager {
             }.value
 
             let completion = completions.removeValue(forKey: jobID)
+            let failure = failures.removeValue(forKey: jobID)
             switch result {
             case let .success(newID):
                 completion?(newID)
@@ -169,11 +177,14 @@ final class ImportManager {
                         jobs.removeAll { $0.id == jobID }
                         continue
                     }
+                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    update(jobID) { $0.status = .failed(message) }
                 } else {
+                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    update(jobID) { $0.status = .failed(message) }
+                    failure?(message)
                     completion?(nil)
                 }
-                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                update(jobID) { $0.status = .failed(message) }
             }
         }
         isRunning = false
@@ -218,7 +229,12 @@ enum FileStaging {
             var copyError: Error?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinationError) { readableURL in
                 do {
-                    try FileManager.default.copyItem(at: readableURL, to: destination)
+                    if (try? readableURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                        // An EPUB saved as a folder becomes the one file an EPUB is.
+                        try Self.zipEPUBFolder(readableURL, to: destination)
+                    } else {
+                        try FileManager.default.copyItem(at: readableURL, to: destination)
+                    }
                 } catch {
                     copyError = error
                 }
@@ -231,6 +247,33 @@ enum FileStaging {
     }
 
     static let stagingPrefix = "Import-"
+
+    /// Zips an EPUB saved as a folder into an EPUB file: "mimetype" first and stored, as the
+    /// EPUB format asks, then every other visible file.
+    static func zipEPUBFolder(_ folder: URL, to destination: URL) throws {
+        let archive = try Archive(url: destination, accessMode: .create, pathEncoding: nil)
+        let mimetype = folder.appendingPathComponent("mimetype")
+        if FileManager.default.fileExists(atPath: mimetype.path) {
+            try archive.addEntry(with: "mimetype", relativeTo: folder, compressionMethod: .none)
+        }
+        let base = folder.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        guard let enumerator = FileManager.default.enumerator(
+            at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        var paths: [String] = []
+        for case let url as URL in enumerator {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            let parts = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+            guard parts.count > base.count, Array(parts.prefix(base.count)) == base else { continue }
+            let path = parts.dropFirst(base.count).joined(separator: "/")
+            if path != "mimetype" { paths.append(path) }
+        }
+        for path in paths.sorted() {
+            try archive.addEntry(with: path, relativeTo: folder, compressionMethod: .deflate)
+        }
+    }
 
     static func cleanUp(_ stagedFile: URL) {
         try? FileManager.default.removeItem(at: stagedFile.deletingLastPathComponent())

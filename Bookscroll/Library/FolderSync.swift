@@ -15,21 +15,39 @@ enum FolderScan {
     /// have), with `isDownloaded` false; a coordinated read downloads it. Either way it is
     /// asked to start downloading.
     static func bookFiles(in folder: URL, includingNotDownloaded: Bool) -> [(url: URL, isDownloaded: Bool)] {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isHiddenKey]
+        contents(of: folder, includingNotDownloaded: includingNotDownloaded).books
+    }
+
+    /// What a folder scan finds.
+    struct Contents {
+        /// Book files, in path order. An EPUB kept as a folder ("Book.epub" that is a
+        /// directory, as macOS and Apple Books save some) is one book file.
+        var books: [(url: URL, isDownloaded: Bool)]
+        /// The other files the reader can see in the folder (not hidden): files in formats
+        /// Bookscroll does not read, in path order.
+        var others: [URL]
+    }
+
+    /// The book files and the other visible files in `folder` and its subfolders.
+    static func contents(of folder: URL, includingNotDownloaded: Bool) -> Contents {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isHiddenKey]
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
             includingPropertiesForKeys: keys,
             options: [.skipsPackageDescendants]
-        ) else { return [] }
-        var files: [(url: URL, isDownloaded: Bool)] = []
+        ) else { return Contents(books: [], others: []) }
+        var books: [(url: URL, isDownloaded: Bool)] = []
+        var others: [URL] = []
         for case let url as URL in enumerator {
             let name = url.lastPathComponent
             if let placeholder = iCloudPlaceholderTarget(name) {
                 // ".Book.epub.icloud" stands for "Book.epub", which is still in iCloud.
+                let target = url.deletingLastPathComponent().appendingPathComponent(placeholder)
                 if BookFormat.fromExtension((placeholder as NSString).pathExtension) != nil {
-                    let target = url.deletingLastPathComponent().appendingPathComponent(placeholder)
                     try? FileManager.default.startDownloadingUbiquitousItem(at: target)
-                    if includingNotDownloaded { files.append((target, false)) }
+                    if includingNotDownloaded { books.append((target, false)) }
+                } else if !placeholder.hasPrefix(".") {
+                    others.append(target)
                 }
                 continue
             }
@@ -38,10 +56,26 @@ enum FolderScan {
                 if values?.isRegularFile != true { enumerator.skipDescendants() }
                 continue
             }
-            guard values?.isRegularFile == true, BookFormat.fromExtension(url.pathExtension) != nil else { continue }
-            files.append((url, true))
+            if values?.isDirectory == true {
+                if url.pathExtension.lowercased() == "epub" {
+                    // An EPUB saved as a folder: its pages are not books of their own.
+                    enumerator.skipDescendants()
+                    books.append((url, true))
+                } else if values?.isPackage == true {
+                    // A document saved as a folder ("Notes.rtfd", "Essay.pages").
+                    others.append(url)
+                }
+                continue
+            }
+            guard values?.isRegularFile == true else { continue }
+            if BookFormat.fromExtension(url.pathExtension) != nil {
+                books.append((url, true))
+            } else {
+                others.append(url)
+            }
         }
-        return files.sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+        let inPathOrder = { (a: URL, b: URL) in a.path.localizedStandardCompare(b.path) == .orderedAscending }
+        return Contents(books: books.sorted { inPathOrder($0.url, $1.url) }, others: others.sorted(by: inPathOrder))
     }
 
     /// "Book.epub" for ".Book.epub.icloud", else nil.

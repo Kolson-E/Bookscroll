@@ -9,11 +9,59 @@ struct ReadingPlan: Codable, Identifiable, Equatable, Sendable {
     var id: UUID
     var name: String
     var bookIDs: [UUID]
+    /// What the folder import that made the plan found and could not add. Nil for a plan
+    /// made by hand, or when the reader cleared it.
+    var importReport: PlanImportReport?
 
-    init(id: UUID = UUID(), name: String, bookIDs: [UUID] = []) {
+    init(id: UUID = UUID(), name: String, bookIDs: [UUID] = [], importReport: PlanImportReport? = nil) {
         self.id = id
         self.name = name
         self.bookIDs = bookIDs
+        self.importReport = importReport
+    }
+}
+
+/// The files of a folder import that are not in the plan, and why.
+struct PlanImportReport: Codable, Equatable, Sendable {
+    struct Item: Codable, Equatable, Sendable {
+        /// The file's path in the picked folder ("Volume 2/Republic.mobi").
+        var name: String
+        var reason: String
+    }
+
+    /// Every file the reader can see in the picked folders and subfolders.
+    var found: Int
+    var notAdded: [Item] = []
+
+    /// Why a file of this kind is not a book Bookscroll can read.
+    static func unsupportedReason(fileName: String, isFolder: Bool = false) -> String {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        switch ext {
+        case "mobi", "azw", "azw3", "azw4", "kfx", "prc", "kf8":
+            return String(localized: "Kindle file. Bookscroll cannot read Kindle files: convert it to EPUB (Calibre does this) and add the EPUB.")
+        case "doc", "docx", "odt", "pages", "wpd":
+            return String(localized: "Word processor document. Export it as PDF, RTF or text, then add that file.")
+        case "rtfd":
+            return String(localized: "RTF with attachments (RTFD). Save it as plain RTF or PDF, then add that file.")
+        case "djvu", "djv":
+            return String(localized: "DjVu file. Convert it to PDF, then add the PDF.")
+        case "cbz", "cbr", "cb7", "cbt":
+            return String(localized: "Comic book archive. Bookscroll reads text, not comic pages.")
+        case "fb2", "lit", "lrf", "pdb", "ibooks", "kepub":
+            return String(localized: "\(ext.uppercased()) e-book. Convert it to EPUB (Calibre does this) and add the EPUB.")
+        case "mp3", "m4a", "m4b", "aac", "wav", "flac", "ogg", "opus":
+            return String(localized: "Audio file. Bookscroll reads text, not audiobooks.")
+        case "jpg", "jpeg", "png", "gif", "heic", "webp", "tif", "tiff", "bmp":
+            return String(localized: "Image, not a book.")
+        case "zip", "rar", "7z", "tar", "gz":
+            return String(localized: "Compressed archive. Unzip it in the Files app; the books inside can then be added.")
+        case "":
+            return isFolder
+                ? String(localized: "A document saved as a folder. Bookscroll cannot read it.")
+                : String(localized: "No file extension, so Bookscroll cannot tell what kind of file it is. Add .epub, .pdf or .txt to its name if it is one of those.")
+        default:
+            return String(localized: ".\(ext) files are not a format Bookscroll reads (EPUB, PDF, text, Markdown, HTML, RTF).")
+        }
     }
 }
 
@@ -73,6 +121,21 @@ final class ReadingPlanStore {
 
     func delete(_ planID: UUID) {
         save(plans.filter { $0.id != planID })
+    }
+
+    /// Sets or clears (nil) what the plan's folder import could not add.
+    func setImportReport(_ report: PlanImportReport?, of planID: UUID) {
+        change(planID) { $0.importReport = report }
+    }
+
+    /// Adds files the plan's folder import could not add to its report.
+    func addNotAdded(_ items: [PlanImportReport.Item], to planID: UUID) {
+        guard !items.isEmpty else { return }
+        change(planID) { plan in
+            var report = plan.importReport ?? PlanImportReport(found: 0)
+            report.notAdded += items
+            plan.importReport = report
+        }
     }
 
     /// Reorders the plans, as `List.onMove` gives it.

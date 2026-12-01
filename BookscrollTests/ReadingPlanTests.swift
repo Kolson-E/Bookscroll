@@ -230,7 +230,10 @@ final class ReadingPlanTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertNil(app.planImport, "The import finished")
-        XCTAssertNil(app.planImportNote)
+        XCTAssertEqual(app.readingPlans.plan(id: planID)?.importReport,
+                       PlanImportReport(found: 5, notAdded: [.init(name: "notes.jpg", reason: PlanImportReport.unsupportedReason(fileName: "notes.jpg"))]),
+                       "The file that is not a book is in the plan's report, with the reason")
+        XCTAssertEqual(app.planImportNote?.contains("4 of 5 files added"), true, "\(app.planImportNote ?? "")")
         let titles = { (id: UUID) in app.readingPlans.plan(id: id)?.bookIDs.compactMap { app.store.book(id: $0)?.title } }
         XCTAssertEqual(titles(planID), ["Alpha", "Beta", "2001 A Space Odyssey", "Gamma"],
                        "Every book in one plan, in file-number order; the number is not part of the title")
@@ -251,6 +254,77 @@ final class ReadingPlanTests: XCTestCase {
         XCTAssertNil(app.importReadingPlan([empty], name: "Nothing"))
         XCTAssertNotNil(app.planImportNote)
         XCTAssertEqual(app.readingPlans.plans.count, 2)
+    }
+
+    /// A folder of 34 files that gave a plan of 15 books: every file that is not in the plan
+    /// is reported with its reason, and an EPUB saved as a folder is a book.
+    func testEveryFileThatIsNotAddedIsReportedWithItsReason() async throws {
+        let folder = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ path: String, _ text: String) throws {
+            let url = folder.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        let book = { (seed: Int) in
+            (0..<30).map { "Paragraph \($0) of book \(seed) tells how the river ran past the mill and on to the sea." }.joined(separator: "\n\n")
+        }
+        try write("001 Alpha.txt", book(1))
+        try write("003 Republic.mobi", "BOOKMOBI")
+        try write("004 Broken.pdf", "not a pdf at all")
+        try write(".DS_Store", "hidden")
+        try write("A/002 Same.txt", book(2))
+        try write("B/002 Same.txt", book(2))
+        // An EPUB saved as a folder, as macOS and Apple Books keep some.
+        let epub = "005 Harbour.epub/"
+        try write(epub + "mimetype", "application/epub+zip")
+        try write(epub + "META-INF/container.xml", EPUBFixture.container)
+        try write(epub + "OEBPS/content.opf", EPUBFixture.opf)
+        try write(epub + "OEBPS/nav.xhtml", EPUBFixture.nav)
+        try write(epub + "OEBPS/Text/cover.xhtml", EPUBFixture.cover)
+        try write(epub + "OEBPS/Text/chapter 1.xhtml", EPUBFixture.chapterOne)
+        try write(epub + "OEBPS/Text/ch2.xhtml", EPUBFixture.chapterTwo)
+
+        let contents = FolderScan.contents(of: folder, includingNotDownloaded: true)
+        XCTAssertEqual(contents.books.map { FolderScan.relativePath(of: $0.url, in: folder) },
+                       ["001 Alpha.txt", "004 Broken.pdf", "005 Harbour.epub", "A/002 Same.txt", "B/002 Same.txt"],
+                       "The EPUB folder is one book; its pages are not books of their own")
+        XCTAssertEqual(contents.others.map(\.lastPathComponent), ["003 Republic.mobi"])
+
+        let app = AppModel(container: try Fixtures.makeContainer(), readingPlans: ReadingPlanStore(defaults: defaults))
+        await app.derivedBackfill?.value
+        let planID = try XCTUnwrap(app.importReadingPlan([folder], name: "Plan"))
+        let deadline = Date().addingTimeInterval(60)
+        while app.planImport != nil && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNil(app.planImport, "The import finished")
+        let plan = try XCTUnwrap(app.readingPlans.plan(id: planID))
+        XCTAssertEqual(plan.bookIDs.compactMap { app.store.book(id: $0)?.title }, ["Alpha", "The Harbour Tales", "Same"])
+        let report = try XCTUnwrap(plan.importReport)
+        XCTAssertEqual(report.found, 6, "Every visible file counts, not only book files")
+        XCTAssertEqual(report.found - report.notAdded.count, plan.bookIDs.count, "Each file is in the plan or in the report")
+        let reasons = Dictionary(uniqueKeysWithValues: report.notAdded.map { ($0.name, $0.reason) })
+        XCTAssertEqual(Set(reasons.keys), ["003 Republic.mobi", "004 Broken.pdf", "B/002 Same.txt"])
+        XCTAssertEqual(reasons["003 Republic.mobi"]?.contains("Kindle"), true)
+        XCTAssertEqual(reasons["004 Broken.pdf"]?.contains("PDF"), true, reasons["004 Broken.pdf"] ?? "")
+        XCTAssertEqual(reasons["B/002 Same.txt"]?.contains("A/002 Same.txt"), true, reasons["B/002 Same.txt"] ?? "")
+        XCTAssertEqual(app.planImportNote?.contains("3 of 6 files added"), true, app.planImportNote ?? "")
+
+        // The report lasts (it is saved with the plan) until the reader clears it.
+        XCTAssertEqual(ReadingPlanStore(defaults: defaults).plan(id: planID)?.importReport, report)
+        app.readingPlans.setImportReport(nil, of: planID)
+        XCTAssertNil(ReadingPlanStore(defaults: defaults).plan(id: planID)?.importReport)
+    }
+
+    func testUnsupportedReasonsNameTheKindOfFile() {
+        XCTAssertTrue(PlanImportReport.unsupportedReason(fileName: "a.AZW3").contains("Kindle"))
+        XCTAssertTrue(PlanImportReport.unsupportedReason(fileName: "a.docx").contains("PDF"))
+        XCTAssertTrue(PlanImportReport.unsupportedReason(fileName: "README").contains("extension"))
+        XCTAssertTrue(PlanImportReport.unsupportedReason(fileName: "a.xyz").contains(".xyz"))
+        // Plans saved before reports existed still load.
+        let old = #"[{"id":"7C1B5E0E-55B3-4C49-9E0E-5C8D3C6E2A10","name":"Old","bookIDs":[]}]"#
+        XCTAssertEqual(ReadingPlanStore.decode(Data(old.utf8)).first?.name, "Old")
     }
 
     func testBackupsKeepThePlans() throws {
