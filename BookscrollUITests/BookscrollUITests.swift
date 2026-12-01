@@ -1106,6 +1106,19 @@ final class BookscrollUITests: XCTestCase {
 
     // MARK: Settings and post look
 
+    /// Diagnostic: prints the tab bar's views, as the app sees them.
+    func testTabBarLayoutDump() {
+        let app = launch(sampleBooks: true, extra: ["-UITestTabBarDump"])
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        sleep(3)
+        let settings = app.tabBars.buttons["Settings"].firstMatch
+        for line in ((settings.value as? String) ?? "no dump").split(separator: "\n") {
+            print("DEBUG: dump \(line)")
+        }
+        let feedTab = app.tabBars.buttons["Feed"].firstMatch.frame
+        print("DEBUG: xcui feed \(feedTab) ink \(String(describing: inkExtent(app, in: feedTab.insetBy(dx: 4, dy: 0))))")
+    }
+
     func testSettingsChangeThemeAccentAndFocusMode() {
         let app = launch(sampleBooks: true)
         XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))

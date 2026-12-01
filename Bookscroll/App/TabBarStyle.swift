@@ -91,6 +91,29 @@ final class TabBarStyleView: UIView {
         }
         fullBrightness(in: tabBar, color: color)
         centreIcons(in: tabBar)
+        if ProcessInfo.processInfo.arguments.contains("-UITestTabBarDump") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak tabBar] in
+                guard let tabBar, let last = tabBar.items?.last else { return }
+                last.accessibilityValue = Self.dump(tabBar)
+            }
+        }
+    }
+
+    /// The tab bar's views, for a UI test that looks into where iOS puts the icons.
+    private static func dump(_ tabBar: UITabBar) -> String {
+        func fmt(_ r: CGRect) -> String { String(format: "(%.1f,%.1f %.1fx%.1f)", r.minX, r.minY, r.width, r.height) }
+        var lines = ["bar \(fmt(tabBar.convert(tabBar.bounds, to: nil))) items \(tabBar.items?.count ?? 0) insets \(tabBar.items?.map { "\($0.imageInsets.top)" } ?? [])"]
+        func walk(_ view: UIView, depth: Int) {
+            guard depth < 9 else { return }
+            var line = String(repeating: " ", count: depth) + String(describing: type(of: view)) + " " + fmt(view.convert(view.bounds, to: nil))
+            if view.alpha < 1 { line += " a=\(view.alpha)" }
+            if view.isHidden { line += " hidden" }
+            if let imageView = view as? UIImageView, let image = imageView.image { line += " img=\(fmt(CGRect(origin: .zero, size: image.size)))" }
+            lines.append(line)
+            for subview in view.subviews { walk(subview, depth: depth + 1) }
+        }
+        walk(tabBar, depth: 0)
+        return lines.joined(separator: "\n")
     }
 
     /// X draws the icons of the tabs that are not selected as bright as the selected one (only
