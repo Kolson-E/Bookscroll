@@ -12,12 +12,28 @@ enum FeedMode: Equatable, Sendable {
     /// like a shelf. When every book of that set is finished or at its end, the next set
     /// follows in the same timeline.
     case readingList(ReadingListSelection)
+    /// A reading plan: its books one after another, in order, like One book mode. When the
+    /// current book is finished or at its end, the next book follows in the same timeline.
+    case plan(PlanSelection)
 
-    /// Mix and shelf mode interleave books; One book mode does not.
-    var interleaves: Bool {
-        if case .single = self { return false }
-        return true
+    /// Mix, shelf and reading list mode interleave books; One book and plan mode do not.
+    var interleaves: Bool { !readsInOrder }
+
+    /// One book and plan mode: straight through the text, with the chapter in the navigation
+    /// bar, threads and the "you were here" line.
+    var readsInOrder: Bool {
+        switch self {
+        case .single, .plan: return true
+        case .mix, .shelf, .readingList: return false
+        }
     }
+}
+
+/// The reading plan a plan-mode feed reads.
+struct PlanSelection: Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let bookIDs: [UUID]
 }
 
 /// The shelf a shelf-mode feed shows.
@@ -63,6 +79,8 @@ struct FeedPost: Identifiable, Equatable {
     var startsChapter: Bool
     /// One book mode: the navigation bar shows the chapter, so the post's grey line leaves it out.
     var chapterInTitle = false
+    /// Plan mode: the first post of the plan's next book, after the last post of the one before.
+    var startsBook = false
 
     static func makeID(bookID: UUID, style: PostStyle, index: Int, part: Int = 1, partCount: Int = 1) -> String {
         let base = "\(bookID.uuidString)|\(style.rawValue)|\(index)"
@@ -272,17 +290,28 @@ final class FeedEngine {
         }
     }
 
-    /// One book mode: the list does not start at the beginning of the book, so earlier posts
-    /// can go above it.
+    /// One book and plan mode: the book of the first post, when earlier posts of it can go
+    /// above the list.
+    private var earlierBook: UUID? {
+        guard let first = posts.first else { return nil }
+        switch mode {
+        case let .single(bookID): return first.bookID == bookID ? bookID : nil
+        case let .plan(plan): return plan.bookIDs.contains(first.bookID) ? first.bookID : nil
+        case .mix, .shelf, .readingList: return nil
+        }
+    }
+
+    /// One book and plan mode: the list does not start at the beginning of the book, so
+    /// earlier posts can go above it.
     var hasEarlierPosts: Bool {
-        guard case let .single(bookID) = mode, let first = posts.first, first.bookID == bookID else { return false }
+        guard earlierBook != nil, let first = posts.first else { return false }
         return first.segment.charStart > 0
     }
 
     /// One book mode: there are earlier posts in the first post's own chapter, so scrolling up
     /// can go back to the start of the chapter.
     var hasEarlierPostsInChapter: Bool {
-        guard hasEarlierPosts, case let .single(bookID) = mode, let book = books[bookID], let first = posts.first else { return false }
+        guard hasEarlierPosts, let bookID = earlierBook, let book = books[bookID], let first = posts.first else { return false }
         if first.part > 1 { return true }
         guard first.segment.index > 0,
               let previous = source.segments(book: book, style: first.segment.style, from: first.segment.index - 1, limit: 1).first
@@ -298,7 +327,7 @@ final class FeedEngine {
     /// Returns the number of posts added.
     @discardableResult
     func loadEarlier(_ count: Int = FeedEngine.pageSize, withinChapter: Bool = false) -> Int {
-        guard hasEarlierPosts, case let .single(bookID) = mode, let book = books[bookID], let first = posts.first else { return 0 }
+        guard hasEarlierPosts, let bookID = earlierBook, let book = books[bookID], let first = posts.first else { return 0 }
         let bookStyle = first.segment.style
         let chapter = first.segment.chapter
         var reachedChapterStart = false
@@ -507,6 +536,13 @@ final class FeedEngine {
                 if !open.isEmpty { return open }
             }
             return []
+        case let .plan(plan):
+            // The first book of the plan still to read.
+            let current = plan.bookIDs.first { id in
+                guard let book = books[id] else { return false }
+                return !book.isFinished && !exhausted.contains(id)
+            }
+            return current.map { [$0] } ?? []
         }
     }
 
@@ -516,6 +552,9 @@ final class FeedEngine {
     private func retainedBooks() -> Set<UUID> {
         if case let .readingList(list) = mode {
             return Set(list.sets.joined().filter { books[$0]?.isFinished == false })
+        }
+        if case let .plan(plan) = mode {
+            return Set(plan.bookIDs.filter { books[$0]?.isFinished == false })
         }
         return Set(activeBooks())
     }
@@ -603,9 +642,13 @@ final class FeedEngine {
                 && (previous != nil || segment.index == 0)
         }
         previousChapter[segment.bookID] = segment.chapter
-        if case .single = mode {
+        if mode.readsInOrder {
             post.chapterInTitle = true
             if posts.isEmpty { resumePostID = post.id }
+            if case .plan = mode, let last = posts.last, last.bookID != segment.bookID {
+                // The plan goes on with its next book: a line above the post says which.
+                post.startsBook = true
+            }
             if let lastIndex = posts.indices.last,
                posts[lastIndex].bookID == segment.bookID,
                posts[lastIndex].segment.charEnd == segment.charStart,

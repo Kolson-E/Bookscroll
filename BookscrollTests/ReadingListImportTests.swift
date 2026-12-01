@@ -63,10 +63,8 @@ final class ReadingListImportTests: XCTestCase {
         let steps = ReadingListImport.steps(folder: root, files: files)
         XCTAssertEqual(steps.map { $0.files[0].lastPathComponent },
                        ["002 Plato's Apology.epub", "003 Plato's Republic.epub", "9 Beowulf.pdf", "010 The Odyssey.epub", "100 Ulysses.epub"])
-        XCTAssertTrue(steps.allSatisfy { $0.files.count == 1 }, "One book per set: read in order, not mixed")
-        XCTAssertEqual(ReadingListImport.named(steps, "Ten-Year Plan").map(\.name).prefix(3), ["Ten-Year Plan 1", "Ten-Year Plan 2", "Ten-Year Plan 3"])
-        XCTAssertEqual(ReadingListImport.named(Array(steps.prefix(1)), " Plan ").map(\.name), ["Plan"], "One set: just the name")
-        XCTAssertEqual(ReadingListImport.named(steps, "  ").map(\.name), steps.map(\.name), "No name: the folder's own names")
+        XCTAssertTrue(steps.allSatisfy { $0.files.count == 1 }, "One book per step")
+        XCTAssertEqual(ReadingListImport.planOrder(steps).map(\.file), steps.flatMap(\.files))
     }
 
     func testTheOrderNumberIsNotPartOfAFileNameTitle() {
@@ -158,63 +156,5 @@ final class ReadingListImportTests: XCTestCase {
         XCTAssertEqual(store.sets.map(\.bookIDs), [[a], [b, c]], "A book moves to its new set")
         store.addSets([ReadingSet(bookIDs: [c])], replacing: true)
         XCTAssertEqual(store.sets.map(\.bookIDs), [[c]])
-
-        // Append: into its set while it exists, else a new set with the name.
-        let set = store.append(a, toSet: nil, name: "Pair")
-        XCTAssertEqual(store.append(b, toSet: set, name: "Pair"), set)
-        XCTAssertEqual(store.sets.last?.bookIDs, [a, b])
-        XCTAssertEqual(store.sets.last?.name, "Pair")
-        store.delete(try XCTUnwrap(set))
-        let again = store.append(c, toSet: set, name: "Pair")
-        XCTAssertNotEqual(again, set)
-        XCTAssertEqual(store.sets.map(\.bookIDs), [[c]], "The book moved from its old set into the new one")
-    }
-
-    // MARK: End to end
-
-    func testImportBooksInOrderFillsTheReadingList() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ReadingListImport-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        func write(_ path: String, seed: Int) throws {
-            let url = folder.appendingPathComponent(path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let text = (0..<30).map { "Paragraph \($0) of book \(seed) tells how the river ran past the mill and on to the sea." }
-                .joined(separator: "\n\n")
-            try text.write(to: url, atomically: true, encoding: .utf8)
-        }
-        try write("10 Gamma.txt", seed: 3)
-        try write("2 Beta.txt", seed: 2)
-        try write("1 Pair/b Second.txt", seed: 5)
-        try write("1 Pair/a First.txt", seed: 4)
-        try write("notes.jpg", seed: 9)
-
-        let suite = "ReadingListImportTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let container = try Fixtures.makeContainer()
-        let app = AppModel(container: container, readingList: ReadingListStore(defaults: defaults))
-        await app.derivedBackfill?.value
-
-        app.importReadingList([folder])
-        XCTAssertEqual(app.readingListImport?.total, 4, "Only book files count")
-        let deadline = Date().addingTimeInterval(30)
-        while app.readingListImport != nil && Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertNil(app.readingListImport, "The import finished")
-        XCTAssertNil(app.readingListImportNote)
-        let titles = app.readingList.sets.map { set in set.bookIDs.compactMap { app.store.book(id: $0)?.title } }
-        XCTAssertEqual(app.readingList.sets.map(\.name), ["1 Pair", "", ""])
-        XCTAssertEqual(titles, [["a First", "b Second"], ["Beta"], ["Gamma"]], "File-name titles leave out the order number")
-
-        // The same folder again: the books are already there, so the same books form new sets
-        // (each book moves to its new set) and nothing is imported twice.
-        let bookCount = app.store.allBooks().count
-        app.importReadingList([folder])
-        while app.readingListImport != nil && Date() < deadline.addingTimeInterval(30) {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertEqual(app.store.allBooks().count, bookCount, "No duplicates")
-        XCTAssertEqual(app.readingList.sets.map { $0.bookIDs.compactMap { app.store.book(id: $0)?.title } }, titles)
     }
 }

@@ -300,6 +300,34 @@ struct ChapterHeaderRow: View {
     }
 }
 
+/// Plan mode: above the first post of the plan's next book.
+struct NextBookHeaderRow: View {
+    let title: String
+    let author: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "books.vertical")
+                .imageScale(.small)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Next in your reading plan")
+                    .font(.footnote.weight(.semibold))
+                Text(author.isEmpty ? title : "\(title) \u{00B7} \(author)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.primaryText)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Theme.accent)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Next in your reading plan: \(title), by \(author)")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("post.nextBook")
+    }
+}
+
 /// What a post can do. Built by `AppModel.actions(for:)`.
 struct PostActions {
     /// The book's current Mix weight, to tick the right menu item.
@@ -359,6 +387,10 @@ struct PostRow: View {
     let actions: PostActions
     /// One book mode: a faint bar on top marks where the reader was when they left.
     var showsResumeLine = false
+    /// Settings › "Scroll up to read on": the feed runs upward, so the post's parts go the
+    /// other way round: the separator on top, the chapter line and "you were here" under it
+    /// (they sit between this post and the one before it, which is now below).
+    var upward = false
 
     private var isBookmarked: Bool { bookmarkColor != nil }
 
@@ -429,17 +461,37 @@ struct PostRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showsResumeLine {
-                ResumeLine()
-            }
-            if let header = post.chapterHeader {
-                ChapterHeaderRow(title: header, isStart: post.startsChapter)
+            if upward {
+                ThemedDivider()
+                content
+                if let header = post.chapterHeader {
+                    ThemedDivider()
+                    ChapterHeaderRow(title: header, isStart: post.startsChapter)
+                }
+                if post.startsBook {
+                    ThemedDivider()
+                    NextBookHeaderRow(title: post.bookTitle, author: post.bookAuthor)
+                }
+                if showsResumeLine {
+                    ResumeLine()
+                }
+            } else {
+                if showsResumeLine {
+                    ResumeLine()
+                }
+                if post.startsBook {
+                    NextBookHeaderRow(title: post.bookTitle, author: post.bookAuthor)
+                    ThemedDivider()
+                }
+                if let header = post.chapterHeader {
+                    ChapterHeaderRow(title: header, isStart: post.startsChapter)
+                    ThemedDivider()
+                }
+                content
+                // Every post ends with X's 1 pt separator, threads too: each paragraph reads as its
+                // own post. It is fainter than the 3 pt "you were here" bar.
                 ThemedDivider()
             }
-            content
-            // Every post ends with X's 1 pt separator, threads too: each paragraph reads as its
-            // own post. It is fainter than the 3 pt "you were here" bar.
-            ThemedDivider()
         }
         .background(Theme.background)
     }

@@ -166,8 +166,19 @@ final class SegmentPrefetcher: SegmentSource {
             let ids = Set(shelf.bookIDs)
             return books.filter { ids.contains($0.id) }
         case let .readingList(list):
-            let ids = Set(list.sets.joined())
-            return books.filter { ids.contains($0.id) }
+            // The set the feed reads now and the one after it (a long list would otherwise
+            // warm every book in it and keep few posts of the one being read).
+            let byID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let open = list.sets.map { $0.compactMap { byID[$0] }.filter { !$0.isFinished } }
+            guard let current = open.firstIndex(where: { !$0.isEmpty }) else { return [] }
+            let next = open[(current + 1)...].first { !$0.isEmpty } ?? []
+            return open[current] + next
+        case let .plan(plan):
+            // The book the plan reads now and the next one, so the next book's first posts
+            // are ready when the current book ends.
+            let byID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let open = plan.bookIDs.compactMap { byID[$0] }.filter { !$0.isFinished }
+            return Array(open.prefix(2))
         }
     }
 

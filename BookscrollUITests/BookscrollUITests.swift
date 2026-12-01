@@ -776,7 +776,6 @@ final class BookscrollUITests: XCTestCase {
         openToolbarMenu(app, "Feed mode", choice: "Reading list").tap()
         let paste = app.buttons["readingList.paste"].firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: 5), "The reading list offers Paste a List")
-        XCTAssertTrue(app.buttons["readingList.importFolder"].exists, "and Import Books in Order")
         paste.tap()
 
         let text = app.textViews["pasteList.text"].firstMatch
@@ -827,6 +826,64 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Deleting asks first")
         confirm.tap()
         XCTAssertTrue(app.staticTexts["Your library is empty"].waitForExistence(timeout: 10), "Both books are gone")
+    }
+
+    func testReadingPlanReadsInTheFeedAndPlansCanBeSelectedAndDeleted() {
+        let app = launch(sampleBooks: true, extra: ["-UITestSamplePlan"])
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        tab(app, "Shelves")
+        let row = app.descendants(matching: .any).matching(identifier: "plan.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The Shelves tab lists the reading plan")
+        XCTAssertTrue(element(app, labelBeginsWith: "Ten-Year Plan").exists)
+        row.tap()
+        let read = app.buttons["plan.read"].firstMatch
+        XCTAssertTrue(read.waitForExistence(timeout: 5), "The plan offers Read in Feed")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "plan.book").count, 2)
+        screenshot("41-reading-plan")
+        read.tap()
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 5))
+        waitForValue(app.buttons["Feed mode"].firstMatch, "Reading plan: Ten-Year Plan, \(secondTitle)")
+
+        // Select mode in the Shelves tab: Select All, then delete.
+        tab(app, "Shelves")
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        if back.waitForExistence(timeout: 3), !app.buttons["shelves.select"].exists { back.tap() }
+        let select = app.buttons["shelves.select"].firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        let selectAll = app.buttons["shelves.selectAll"].firstMatch
+        let delete = app.buttons["shelves.deleteSelected"].firstMatch
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "Select mode shows its bar")
+        XCTAssertFalse(delete.isEnabled, "Nothing ticked yet")
+        selectAll.tap()
+        waitForLabel(delete, "Delete (1)")
+        waitForLabel(selectAll, "Deselect All")
+        screenshot("42-shelves-select")
+        delete.tap()
+        let confirm = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Deleting asks first")
+        confirm.tap()
+        XCTAssertTrue(app.buttons["shelves.empty.new"].waitForExistence(timeout: 10), "The plan is gone")
+        tab(app, "Feed")
+        waitForValue(app.buttons["Feed mode"].firstMatch, "Mix all books")
+    }
+
+    func testScrollUpToReadOnRunsTheFeedUpward() {
+        let app = launch(sampleBooks: true, extra: ["-scrollsUpward", "YES"])
+        let posts = app.descendants(matching: .any).matching(identifier: "post")
+        XCTAssertTrue(posts.firstMatch.waitForExistence(timeout: 15))
+        let height = app.frame.height
+        // The first post sits at the bottom of the list, and the next posts are above it.
+        let shown = posts.allElementsBoundByIndex.filter { $0.frame.maxY > 0 && $0.frame.minY < height }
+        guard let bottom = shown.max(by: { $0.frame.maxY < $1.frame.maxY }) else { return XCTFail("No post on screen") }
+        XCTAssertGreaterThan(bottom.frame.maxY, height * 0.6, "The feed starts at the bottom")
+        let label = bottom.label
+        let startY = bottom.frame.minY
+        screenshot("43-scroll-up")
+        // Swiping down reads on: the post moves down and newer posts come in above.
+        app.swipeDown()
+        let same = posts.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        XCTAssertTrue(!same.exists || same.frame.minY > startY + 40, "Swiping down moved the feed on")
     }
 
     func testChooseBooksMixesOnlyTheChosenBooks() {

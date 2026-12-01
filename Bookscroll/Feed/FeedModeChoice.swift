@@ -38,7 +38,9 @@ enum FeedModeChoice {
         focusShelfID: String,
         shelves: [ShelfRecord],
         chosenBookIDs: String = "",
-        readingSets: [ReadingSet] = []
+        readingSets: [ReadingSet] = [],
+        planID: String = "",
+        plans: [ReadingPlan] = []
     ) -> FeedMode {
         if let id = UUID(uuidString: focusShelfID), let shelf = shelves.first(where: { $0.id == id }) {
             return .shelf(ShelfSelection(id: shelf.id, name: shelf.name, bookIDs: shelf.bookIDs))
@@ -57,7 +59,18 @@ enum FeedModeChoice {
         if modeRaw == readingListTag, !readingSets.isEmpty {
             return .readingList(readingList(readingSets))
         }
+        if modeRaw == planTag, let id = UUID(uuidString: planID), let plan = plans.first(where: { $0.id == id }) {
+            return .plan(selection(plan))
+        }
         return .mix
+    }
+
+    /// The stored mode of a reading plan; `planIDKey` holds which plan.
+    static let planTag = "plan"
+    static let planIDKey = "feedPlanID"
+
+    static func selection(_ plan: ReadingPlan) -> PlanSelection {
+        PlanSelection(id: plan.id, name: plan.name, bookIDs: plan.bookIDs)
     }
 
     /// The stored mode of the reading list.

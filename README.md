@@ -247,8 +247,8 @@ and a word count. **Add** queues it like a file import.
 | Tab | What it does |
 |---|---|
 | Feed | The timeline. Toolbar left: **Mix all books**, **Choose books…** (tick any set of books: two or more are mixed, one is read straight through; **Select All** and **Save as Shelf** are in the sheet; the menu then shows **Chosen books (n)…**), a **Shelf**, or **One book** (with more than 12 books: the current book, the five read most recently and the newest; **All Books…** opens Choose books for the rest). Toolbar right: **Jump to** (One book mode), then **Paragraphs** or **Passages**, **Focus mode** and **Show Title and Author**. Pull to refresh reshuffles the mix. |
-| Library | Import, see cover, title, author, format, progress and Mix status, swipe to delete. **Select** (toolbar): tick books, or **Select All** / **Deselect All** (the shown books), then **Delete (n)** deletes them together in one step; deleting keeps your place in the list. **Import › Folder as Reading List…** (see Reading list). **Sort and filter** (toolbar left): sort by recently read, recently added, title, author or progress; show all books, reading, not started, finished or hidden from Mix; EPUB, PDF or text formats only. **Reading Stats** (toolbar left): reading time today and this week, words today, streak, a chart of the last 14 days, speed, total time, books finished this year, and the time left in each book you are reading. **Paste Text** (toolbar right) adds text as a book. Touch and hold a book for **Jump to…**, **Mark as Finished**, **Edit Details…** (with **Replace File…**: a new version of the book takes over its place, marks, details and shelves; where the text changed they go to the nearest matching words), **Hide from Mix**, **Snooze**, and **How often** (less, normal, more). **Search** finds books by title or author and paragraphs by their words (all words must match; the last word can be the start of a word). A paragraph opens the reader there. |
-| Shelves | Your own groups of books (a book can be on more than one shelf). **New Shelf**, rename, reorder, delete (the books stay in the library). In a shelf: **Add or Remove Books…**, reorder, swipe to remove, and **Read as Feed**: a Mix of only the shelf's books. In the Library, touch and hold a book for **Add to Shelf**. |
+| Library | Import, see cover, title, author, format, progress and Mix status, swipe to delete. **Select** (toolbar): tick books, or **Select All** / **Deselect All** (the shown books), then **Delete (n)** deletes them together in one step; deleting keeps your place in the list. **Import › Folder as Reading Plan…** (see Reading plans). **Sort and filter** (toolbar left): sort by recently read, recently added, title, author or progress; show all books, reading, not started, finished or hidden from Mix; EPUB, PDF or text formats only. **Reading Stats** (toolbar left): reading time today and this week, words today, streak, a chart of the last 14 days, speed, total time, books finished this year, and the time left in each book you are reading. **Paste Text** (toolbar right) adds text as a book. Touch and hold a book for **Jump to…**, **Mark as Finished**, **Edit Details…** (with **Replace File…**: a new version of the book takes over its place, marks, details and shelves; where the text changed they go to the nearest matching words), **Hide from Mix**, **Snooze**, and **How often** (less, normal, more). **Search** finds books by title or author and paragraphs by their words (all words must match; the last word can be the start of a word). A paragraph opens the reader there. |
+| Shelves | Your own groups of books (a book can be on more than one shelf), and your reading plans above them. **+ › New Shelf** or **+ › Reading Plan from Folder…**; rename, reorder (Edit), delete (the books stay in the library). **Select** (toolbar left): tick plans and shelves, or **Select All** / **Deselect All**, then **Delete (n)** deletes them together. In a shelf: **Add or Remove Books…**, reorder, swipe to remove, and **Read as Feed**: a Mix of only the shelf's books. In the Library, touch and hold a book for **Add to Shelf**. |
 | Saved | **Bookmarks** (your saved places, as a feed) and **Highlights**, newest first. Under Bookmarks, colour chips (All, No highlight, Yellow, Red, Blue, each with its count) show only the bookmarks of one colour. A highlight shows the exact text; tap it to read around it. Touch and hold for Copy with citation, Share as image, Remove highlight. |
 | Settings | Theme, accent colour, density, post font and text size (used by the reader too), maximum words per post, focus mode, double-tap to bookmark. **Synced folder** (see Getting books in). **Back Up and Restore**: export a JSON file with every book's place, finish date, Mix settings, title, author, avatar photo and marks, and the shelves (not the books or settings); restore it after importing the books again (books are found by title, author and length; marks are not added twice). **Storage**: total space, split into library, search index, and covers and photos; every book with its estimated size, largest first (its share of the library and index follows its length); swipe to delete. |
 
@@ -386,6 +386,7 @@ and accents 4.5:1, icons 3:1, primary text on highlights 7:1) is moved just far 
 | Focus mode | Off. On: posts show only their text. |
 | Show title and author | On. Off: posts keep the avatar, the chapter line and the buttons, without the book's title and author above the text (long titles no longer fill the page). The chapter line then shows the percent when a book has no chapters, so the text never runs under the buttons. |
 | Double-tap to bookmark | On |
+| Scroll up to read on | Off (the default): the next post is below, as on X. On: the feed runs the other way, from the bottom up: the next post comes in above, and you swipe down to read on. Places, reading time and everything else work the same. |
 | Scroll back through the book | Off: in One book mode, scrolling up past the first post loads earlier posts, a page at a time, back to the start of its chapter. On: back to the start of the book. Your place stays at the furthest post you read, so the feed still opens there and reading time is not counted again. |
 
 `PaletteHex` holds every text and background colour; a unit test checks each text colour
@@ -457,22 +458,11 @@ not finished in the Library or the reading list. Sets can be renamed, moved up o
 changed or deleted; books can be reordered or taken out. A book is in one set only. The
 reading list is in backups (`Shelves/ReadingList.swift`, `ReadingListView.swift`).
 
-Two ways to fill the reading list at once (`Shelves/ReadingListImport.swift`):
+**Select Sets** (reading list › ⋯): tick sets, or **Select All** / **Deselect All**, then
+**Delete (n)** deletes them together.
 
-- **Reading List from Folder…** (Shelves › +, Library › Import, or **Import Books in Order…**
-  in the reading list). Type a name, then pick a folder (or several books and folders) in
-  Files. Made for a numbered reading plan ("002 Plato's Apology.epub", "003 Plato's
-  Republic.epub", …): each book is imported (a book already in the library is used as it is)
-  and joins the list as soon as it is in, so the list fills in order:
-  - a book file directly in the folder is its own set; the sets follow one another, so the
-    Reading list feed reads the books one after another;
-  - a subfolder is one set, whose books are read together;
-  - order is by the file names as numbers ("2" before "10", "002" before "010");
-  - the sets are called by the name: "Plan 1", "Plan 2", … (just "Plan" for one set);
-  - the books keep their own titles; a book that takes its title from its file name (text,
-    or a file with no title inside) leaves out the order number ("Plato's Apology").
+To fill the reading list at once (`Shelves/ReadingListImport.swift`):
 
-  Files that cannot be imported are named in the reading list; the Library tab says why.
 - **Paste a List…** Paste or type titles; the preview shows the library book each line matched
   before anything changes. One book per line, in reading order (each line is a set); " | "
   between books puts them in one set; a line starting with "#" names a set, and the lines
@@ -486,6 +476,32 @@ Two ways to fill the reading list at once (`Shelves/ReadingListImport.swift`):
       # Summer
       Emma
       Persuasion
+
+**Reading plans.** A plan is a list of books read one after another, in order, in one seamless
+feed, for example a ten-year reading plan (`Shelves/ReadingPlan.swift`,
+`ReadingPlanView.swift`, `ReadingPlanImport.swift`). It is a separate thing from the reading
+list: the reading list is for sets you mix and move around; a plan just reads its books in
+order.
+
+- **Reading Plan from Folder…** (Shelves › +, or Library › Import › **Folder as Reading
+  Plan…**). Type the plan's name, then pick a folder (or several books and folders) in Files.
+  Every book in it becomes part of **one** plan, ordered by the file names as numbers ("002
+  Plato's Apology" before "003 Plato's Republic" before "010 The Odyssey"; a subfolder's books
+  come at the subfolder's place, in name order). The plan appears at once and fills in order
+  as the books are imported; a book already in the library is used as it is. The books keep
+  their own titles; a book that takes its title from its file name leaves out the order number
+  ("003 2001 A Space Odyssey.txt" becomes "2001 A Space Odyssey"). Files that cannot be
+  imported are named in the Shelves tab.
+- **The feed.** In a plan, **Read in Feed** (or the feed menu › Reading plan) reads the plan's
+  first book that is not finished, like One book mode: the book and its chapter in the bar,
+  threads, Jump to, earlier posts above, the "you were here" line. When you scroll past the
+  book's last post it is marked finished and the next book of the plan follows right below in
+  the same feed, under a "Next in your reading plan" line: nothing reloads and you never pick
+  the next book yourself. The next book's first posts are read ahead of time.
+- **In a plan:** the books numbered in order, the one being read marked "Reading now", finished
+  books ticked; progress ("Book 3 of 120"); hold and drag to reorder; swipe to mark finished or
+  take a book out; **Add or Remove Books…**, **Rename…**, **Delete Plan** (the books stay).
+  A book can be in several plans. Plans are in backups.
 
 As on X, the tab bar is solid in the theme's background (black on Night, white on Light) with
 a hairline on top, not iOS's grey blur. Its tabs are icons only, with no names under them (VoiceOver
@@ -795,7 +811,8 @@ property is named `passagesOnly` because that is what it means.
 | Highlights (exact range, merge, remove, across paragraphs, delete), Saved lists, Library search, share card styles and themes | `MarksAndSearchTests.swift` |
 | Bars that hide on scroll: point-for-point movement, ends, jumps ignored, flicks that bring the bars to their end as the content stops (never turning back), the ease carrying the finger's speed, 20,000 random scrolls, the ease at 30/60/120 fps (gentle start, no overshoot, no turning back, no jumps, exact end), smooth flick frames with layout count and sudden ones do not | `ScrollChromeTests.swift` |
 | Reading list: sets read in order, finished books and done sets skipped, scrolling past a book's last post finishes it, set order and one set per book, statuses, backups | `ReadingListTests.swift` |
-| Import Books in Order (name order, subfolders as sets, books already in the library, an end-to-end import) and Paste a List (parsing, title matching) | `ReadingListImportTests.swift` |
+| Folder order (file numbers, subfolders), order numbers left out of titles, and Paste a List (parsing, title matching) | `ReadingListImportTests.swift` |
+| Reading plans: books read one after another in one feed (plan order, a "next book" line, threads, no percent), finished books skipped, earlier posts and "you were here", finishing a book moves the same feed on to the next, a folder becomes one plan in file-number order without duplicates, the store, progress, backups; deleting several reading list sets | `ReadingPlanTests.swift` |
 | Library sort and filter, title and author filing, finished books and Mix, language detection, cover storage and cache, EPUB covers (declared or from the cover page) and PDF covers, file facts, edit details, avatar photos, shelves and the shelf feed | `LibraryTests.swift` |
 
 `BookscrollUITests` (XCUITest, 30 tests) drive the app on a simulator with a seeded in-memory
@@ -813,6 +830,9 @@ library:
   after the Home Screen, and the tabs work after it, with and without bar hiding. Drags and
   flicks past the top come to rest with the bars shown.
 - Make a reading list with two sets and read it in the feed.
+- Open a reading plan in the Shelves tab, read it in the feed (its first book in plan order),
+  then select all and delete it; the feed goes back to Mix.
+- With "Scroll up to read on", the feed starts at the bottom and swiping down reads on.
 - A book's picture shows under its post at full width and in its shape, opens full screen with
   a tap with the post, bookmark, share and "⋯" under and over it and no reply field, bookmarks and
   unbookmarks the post, hides and shows its buttons with a tap, closes with a swipe down, a swipe

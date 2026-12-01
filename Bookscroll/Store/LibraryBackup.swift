@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// A backup of what the reader has done in Bookscroll: for every book its place, finish date,
-/// Mix settings, details, avatar photo and marks, the shelves and the reading list. The books' text is not in
+/// Mix settings, details, avatar photo and marks, the shelves, the reading list and the reading plans. The books' text is not in
 /// it: after a reinstall or on a new device, import the books again, then restore.
 struct LibraryBackup: Codable, Equatable, Sendable {
     struct ShelfBackup: Codable, Equatable, Sendable {
@@ -21,6 +21,8 @@ struct LibraryBackup: Codable, Equatable, Sendable {
     /// The reading list's sets, in order (name and books). Nil in backups made before the
     /// reading list.
     var readingList: [ShelfBackup]? = nil
+    /// The reading plans, in order (name and books). Nil in backups made before plans.
+    var readingPlans: [ShelfBackup]? = nil
 
     func encoded() throws -> Data {
         let encoder = JSONEncoder()

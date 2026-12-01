@@ -17,7 +17,7 @@ struct LibraryView: View {
     @State private var showsStats = false
     /// Select mode: tick books, then delete them together.
     @State private var isSelecting = false
-    @State private var isImportingReadingList = false
+    @State private var isImportingPlan = false
     @State private var selection: Set<UUID> = []
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -65,7 +65,7 @@ struct LibraryView: View {
                     app.shelves.create(name: ShelfStore.newShelfName(name), bookIDs: [id])
                 }
             }
-            .readingListFolderImport(isPresented: $isImportingReadingList, showsProblemsAsAlert: true)
+            .readingPlanFolderImport(isPresented: $isImportingPlan) { _ in app.selectedTab = .shelves }
             .navigationTitle("Library")
             .themedNavigationBar()
             .toolbar {
@@ -116,17 +116,17 @@ struct LibraryView: View {
                         }
                         .keyboardShortcut("o", modifiers: .command)
                         Button {
-                            isImportingReadingList = true
+                            isImportingPlan = true
                         } label: {
-                            Label("Folder as Reading List\u{2026}", systemImage: "list.number")
+                            Label("Folder as Reading Plan\u{2026}", systemImage: "books.vertical")
                         }
-                        .accessibilityHint("Imports a folder's books and puts them in the reading list in name order")
-                        .accessibilityIdentifier("library.importReadingList")
+                        .accessibilityHint("Imports a folder's books as one reading plan, in file-number order")
+                        .accessibilityIdentifier("library.importReadingPlan")
                     } label: {
                         Label("Import", systemImage: "plus")
                     }
                     .accessibilityLabel("Import books")
-                    .accessibilityHint("Find books on this iPhone, choose files, or import a folder as a reading list")
+                    .accessibilityHint("Find books on this iPhone, choose files, or import a folder as a reading plan")
                     .accessibilityIdentifier("library.import")
                 }
                 }

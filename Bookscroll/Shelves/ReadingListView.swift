@@ -16,8 +16,11 @@ struct ReadingListView: View {
     @State private var newName = ""
     @State private var deleting: ReadingSet?
     @State private var isConfirmingClear = false
-    @State private var isImportingFolder = false
     @State private var isPasting = false
+    /// Select mode: sets are ticked, then deleted together.
+    @State private var isSelecting = false
+    @State private var selection: Set<UUID> = []
+    @State private var isConfirmingDeleteSelected = false
 
     private struct SetEdit: Identifiable {
         let id = UUID()
@@ -77,35 +80,29 @@ struct ReadingListView: View {
                     }
                     .listRowBackground(Theme.secondaryBackground)
                 }
-                importStatus
-                Section {
-                    Button {
-                        editing = SetEdit(setID: nil, title: String(localized: "Set \(sets.count + 1)"), initial: [])
-                    } label: {
-                        Label("Add a Set", systemImage: "plus.circle.fill")
+                if !isSelecting {
+                    Section {
+                        Button {
+                            editing = SetEdit(setID: nil, title: String(localized: "Set \(sets.count + 1)"), initial: [])
+                        } label: {
+                            Label("Add a Set", systemImage: "plus.circle.fill")
+                        }
+                        .accessibilityIdentifier("readingList.addSet")
+                        Button {
+                            isPasting = true
+                        } label: {
+                            Label("Paste a List\u{2026}", systemImage: "list.clipboard")
+                        }
+                        .accessibilityHint("Turns a list of titles into sets of books from your library")
+                        .accessibilityIdentifier("readingList.paste")
+                    } footer: {
+                        if !sets.isEmpty {
+                            Text("Hold and drag a book to change its order. Swipe a book to mark it finished or take it out. Scrolling past a book's last post in the feed marks it finished.")
+                                .foregroundStyle(Theme.secondaryText)
+                        }
                     }
-                    .accessibilityIdentifier("readingList.addSet")
-                    Button {
-                        isImportingFolder = true
-                    } label: {
-                        Label("Import Books in Order\u{2026}", systemImage: "folder.badge.plus")
-                    }
-                    .accessibilityHint("Pick a folder or book files. Each book becomes a set, in name order; each subfolder becomes one set.")
-                    .accessibilityIdentifier("readingList.importFolder")
-                    Button {
-                        isPasting = true
-                    } label: {
-                        Label("Paste a List\u{2026}", systemImage: "list.clipboard")
-                    }
-                    .accessibilityHint("Turns a list of titles into sets of books from your library")
-                    .accessibilityIdentifier("readingList.paste")
-                } footer: {
-                    if !sets.isEmpty {
-                        Text("Hold and drag a book to change its order. Swipe a book to mark it finished or take it out. Scrolling past a book's last post in the feed marks it finished.")
-                            .foregroundStyle(Theme.secondaryText)
-                    }
+                    .listRowBackground(Theme.secondaryBackground)
                 }
-                .listRowBackground(Theme.secondaryBackground)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
@@ -114,7 +111,20 @@ struct ReadingListView: View {
             .themedNavigationBar()
             .toolbar { toolbar }
             .safeAreaInset(edge: .bottom) { bottomBar }
-            .readingListFolderImport(isPresented: $isImportingFolder, showsProblemsAsAlert: false)
+            .onChange(of: sets.map(\.id)) { _, ids in selection.formIntersection(ids) }
+            .confirmationDialog(
+                selection.count == 1 ? "Delete 1 set?" : "Delete \(selection.count) sets?",
+                isPresented: $isConfirmingDeleteSelected,
+                titleVisibility: .visible
+            ) {
+                Button(selection.count == 1 ? "Delete Set" : "Delete \(selection.count) Sets", role: .destructive) {
+                    app.readingList.delete(selection)
+                    selection = []
+                    isSelecting = false
+                }
+            } message: {
+                Text("The books stay in your library.")
+            }
             .sheet(isPresented: $isPasting) {
                 PasteReadingListSheet()
                     .environment(app)
@@ -161,44 +171,6 @@ struct ReadingListView: View {
         .tint(Theme.accent)
     }
 
-    /// Import Books in Order: its progress, then anything it could not add.
-    @ViewBuilder
-    private var importStatus: some View {
-        if let progress = app.readingListImport {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Adding books: \(progress.done) of \(progress.total)")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.primaryText)
-                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
-                }
-                .padding(.vertical, 4)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("readingList.importProgress")
-            }
-            .listRowBackground(Theme.secondaryBackground)
-        } else if let note = app.readingListImportNote {
-            Section {
-                HStack(alignment: .top, spacing: 8) {
-                    Text(note)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondaryText)
-                    Spacer(minLength: 0)
-                    Button {
-                        app.readingListImportNote = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Dismiss")
-                }
-            }
-            .listRowBackground(Theme.secondaryBackground)
-        }
-    }
-
     private func bookRow(_ book: Book, in set: ReadingSet) -> some View {
         ShelfBookRow(book: book)
             .swipeActions(edge: .leading) {
@@ -242,6 +214,21 @@ struct ReadingListView: View {
 
     private func header(_ set: ReadingSet, index: Int, status: ReadingSetStatus) -> some View {
         HStack(spacing: 8) {
+            if isSelecting {
+                let isOn = selection.contains(set.id)
+                Button {
+                    if isOn { selection.remove(set.id) } else { selection.insert(set.id) }
+                } label: {
+                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .foregroundStyle(isOn ? Theme.accent : Theme.secondaryText)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(app.readingList.displayName(of: set))
+                .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+                .accessibilityIdentifier("readingList.selectSet")
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(app.readingList.displayName(of: set))
                     .font(.headline)
@@ -253,39 +240,41 @@ struct ReadingListView: View {
                     .textCase(nil)
             }
             Spacer(minLength: 0)
-            Menu {
-                Button {
-                    editing = SetEdit(setID: set.id, title: app.readingList.displayName(of: set), initial: set.bookIDs)
-                } label: {
-                    Label("Add or Remove Books", systemImage: "checklist")
-                }
-                Button {
-                    newName = set.name
-                    renaming = set
-                } label: {
-                    Label("Rename", systemImage: "pencil")
-                }
-                if index > 0 {
-                    Button { app.readingList.moveSet(set.id, by: -1) } label: {
-                        Label("Move Up", systemImage: "arrow.up")
+            if !isSelecting {
+                Menu {
+                    Button {
+                        editing = SetEdit(setID: set.id, title: app.readingList.displayName(of: set), initial: set.bookIDs)
+                    } label: {
+                        Label("Add or Remove Books", systemImage: "checklist")
                     }
-                }
-                if index < sets.count - 1 {
-                    Button { app.readingList.moveSet(set.id, by: 1) } label: {
-                        Label("Move Down", systemImage: "arrow.down")
+                    Button {
+                        newName = set.name
+                        renaming = set
+                    } label: {
+                        Label("Rename", systemImage: "pencil")
                     }
+                    if index > 0 {
+                        Button { app.readingList.moveSet(set.id, by: -1) } label: {
+                            Label("Move Up", systemImage: "arrow.up")
+                        }
+                    }
+                    if index < sets.count - 1 {
+                        Button { app.readingList.moveSet(set.id, by: 1) } label: {
+                            Label("Move Down", systemImage: "arrow.down")
+                        }
+                    }
+                    Divider()
+                    Button(role: .destructive) { deleting = set } label: {
+                        Label("Delete Set", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
-                Divider()
-                Button(role: .destructive) { deleting = set } label: {
-                    Label("Delete Set", systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.title3)
-                    .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel("Set options")
+                .accessibilityIdentifier("readingList.setMenu")
             }
-            .accessibilityLabel("Set options")
-            .accessibilityIdentifier("readingList.setMenu")
         }
         .accessibilityElement(children: .contain)
     }
@@ -307,9 +296,21 @@ struct ReadingListView: View {
             Button("Done") { dismiss() }
                 .accessibilityIdentifier("readingList.done")
         }
-        if !sets.isEmpty {
+        if isSelecting {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Cancel") {
+                    isSelecting = false
+                    selection = []
+                }
+                .accessibilityIdentifier("readingList.cancelSelect")
+            }
+        } else if !sets.isEmpty {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
+                    Button { isSelecting = true } label: {
+                        Label("Select Sets", systemImage: "checkmark.circle")
+                    }
+                    .accessibilityIdentifier("readingList.select")
                     Button { isConfirmingClear = true } label: {
                         Label("Remove Finished Sets", systemImage: "checkmark.circle")
                     }
@@ -318,13 +319,23 @@ struct ReadingListView: View {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("More")
+                .accessibilityIdentifier("readingList.more")
             }
         }
     }
 
     @ViewBuilder
     private var bottomBar: some View {
-        if !sets.isEmpty && !isFeedShowingList {
+        if isSelecting {
+            SelectionBar(
+                count: selection.count,
+                total: sets.count,
+                selectAll: { selection = Set(sets.map(\.id)) },
+                deselectAll: { selection = [] },
+                delete: { isConfirmingDeleteSelected = true },
+                identifierPrefix: "readingList"
+            )
+        } else if !sets.isEmpty && !isFeedShowingList {
             Button {
                 focusShelfID = ""
                 feedModeRaw = FeedModeChoice.readingListTag

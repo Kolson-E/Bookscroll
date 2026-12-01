@@ -10,6 +10,8 @@ enum UITestSupport {
     static let inMemoryArgument = "-UITestInMemoryStore"
     /// Also add two generated sample books.
     static let sampleBooksArgument = "-UITestSampleBooks"
+    /// With the sample books: a reading plan of both, the second book first.
+    static let samplePlanArgument = "-UITestSamplePlan"
     /// Also put a picture after the first paragraph of each sample book.
     static let sampleImagesArgument = "-UITestSampleImages"
     /// A large library: `largeLibraryCount` generated books with covers, some with pictures,
@@ -23,7 +25,7 @@ enum UITestSupport {
     static func makeContainerIfRequested() -> ModelContainer? {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains(inMemoryArgument) else { return nil }
-        for key in ["postStyle", "feedMode", "singleBookID", "feedShelfID", FeedModeChoice.chosenBooksKey, ReadingListStore.key, "savedFilter", "savedBookmarkColor", "shareCardStyle", "shareCardTheme", "librarySort", "libraryStatus", "libraryFormat", FeedViewModel.mixTopBookKey, FocusFeed.key] + AppSettings.Key.all + FolderSync.Key.all + BookFinder.Key.all {
+        for key in ["postStyle", "feedMode", "singleBookID", "feedShelfID", FeedModeChoice.chosenBooksKey, ReadingListStore.key, ReadingPlanStore.key, FeedModeChoice.planIDKey, "savedFilter", "savedBookmarkColor", "shareCardStyle", "shareCardTheme", "librarySort", "libraryStatus", "libraryFormat", FeedViewModel.mixTopBookKey, FocusFeed.key] + AppSettings.Key.all + FolderSync.Key.all + BookFinder.Key.all {
             UserDefaults.standard.removeObject(forKey: key)
         }
         // Book pictures go to an empty temporary folder.
@@ -90,6 +92,7 @@ enum UITestSupport {
             (sampleTitles[0], "Ada Lane", 60, 12),
             (sampleTitles[1], "Ben Ito", 40, 10),
         ]
+        var ids: [UUID] = []
         for (n, sample) in books.enumerated() {
             var paragraphs: [ParsedParagraph] = []
             for i in 0..<sample.paragraphs {
@@ -108,9 +111,14 @@ enum UITestSupport {
             )
             let segmented = Segmenter.segment(parsed.paragraphs)
             let id = try BookWriter.write(parsed: parsed, segmented: segmented, into: context)
+            ids.append(id)
             if ProcessInfo.processInfo.arguments.contains(sampleImagesArgument), let first = segmented.paragraphs.first {
                 addSamplePicture(bookID: id, offset: first.charStart + first.text.utf16.count, hue: n == 0 ? 0.58 : 0.08)
             }
+        }
+        if ProcessInfo.processInfo.arguments.contains(samplePlanArgument) {
+            let plan = ReadingPlan(name: "Ten-Year Plan", bookIDs: ids.reversed())
+            UserDefaults.standard.set(try JSONEncoder().encode([plan]), forKey: ReadingPlanStore.key)
         }
     }
 

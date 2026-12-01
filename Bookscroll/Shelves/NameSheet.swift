@@ -121,22 +121,20 @@ extension View {
         }
     }
 
-    /// Reading list from a folder: asks for a name, then opens Files (`ReadingListFolderImport`).
-    func readingListFolderImport(isPresented: Binding<Bool>, showsProblemsAsAlert: Bool) -> some View {
-        modifier(ReadingListFolderImport(isActive: isPresented, showsProblemsAsAlert: showsProblemsAsAlert))
+    /// Reading plan from a folder: asks for a name, then opens Files (`ReadingPlanFolderImport`).
+    /// `onCreated` gets the new plan's id.
+    func readingPlanFolderImport(isPresented: Binding<Bool>, onCreated: @escaping (UUID) -> Void = { _ in }) -> some View {
+        modifier(ReadingPlanFolderImport(isActive: isPresented, onCreated: onCreated))
     }
 }
 
-/// Name first, then pick a folder (or books) in Files: the books are imported and become
-/// reading list sets in name order, called by the name ("Name 1", "Name 2", … or just "Name"
-/// for one set). An empty name keeps the folder's own names.
+/// Name first, then pick a folder (or books) in Files: the books are imported and become one
+/// reading plan with that name, read one book after another in file-number order.
 @MainActor
-struct ReadingListFolderImport: ViewModifier {
+struct ReadingPlanFolderImport: ViewModifier {
     @Environment(AppModel.self) private var app
     @Binding var isActive: Bool
-    /// Outside the reading list, a problem found at once (no books in the folder) shows as an
-    /// alert; inside it, as its note.
-    let showsProblemsAsAlert: Bool
+    let onCreated: (UUID) -> Void
     @State private var name = ""
     @State private var picksAfterNaming = false
     @State private var isPicking = false
@@ -150,10 +148,11 @@ struct ReadingListFolderImport: ViewModifier {
                 }
             }) {
                 NameSheet(
-                    title: String(localized: "Reading List from Folder"),
-                    message: String(localized: "Then choose a folder (or books) in Files. Each book becomes a set, in name order, so the books are read one after another; a subfolder becomes one set of books read together. The sets are called by this name: \u{201C}Name 1\u{201D}, \u{201C}Name 2\u{201D}, and so on."),
+                    title: String(localized: "Reading Plan from Folder"),
+                    placeholder: String(localized: "Plan name"),
+                    message: String(localized: "Then choose a folder (or books) in Files. Its books become one plan with this name, in the order of their file numbers (002 before 003 before 010). The feed reads them one after another: when you finish a book, the next one starts in the same feed."),
                     confirmTitle: String(localized: "Choose Folder"),
-                    identifier: "readingListImport.name"
+                    identifier: "planImport.name"
                 ) { entered in
                     name = entered
                     picksAfterNaming = true
@@ -166,13 +165,14 @@ struct ReadingListFolderImport: ViewModifier {
             ) { result in
                 switch result {
                 case let .success(urls):
-                    app.importReadingList(urls, name: name)
+                    if let id = app.importReadingPlan(urls, name: name) { onCreated(id) }
                 case let .failure(error):
-                    app.readingListImportNote = error.localizedDescription
+                    app.planImportNote = error.localizedDescription
                 }
-                if showsProblemsAsAlert, let note = app.readingListImportNote, app.readingListImport == nil {
+                // A problem found at once (no books there) shows as an alert.
+                if let note = app.planImportNote, app.planImport == nil {
                     app.errorMessage = note
-                    app.readingListImportNote = nil
+                    app.planImportNote = nil
                 }
             }
     }

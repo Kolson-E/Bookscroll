@@ -61,10 +61,13 @@ struct SettingsView: View {
                     Toggle("Scroll back through the book", isOn: $settings.scrollBackInOneBook)
                         .tint(Theme.switchTint)
                         .accessibilityIdentifier("settings.scrollBack")
+                    Toggle("Scroll up to read on", isOn: $settings.scrollsUpward)
+                        .tint(Theme.switchTint)
+                        .accessibilityIdentifier("settings.scrollsUpward")
                 } header: {
                     SectionHeader("Posts")
                 } footer: {
-                    Text("Maximum words per post: a longer paragraph continues in the next post (1/2, 2/2), cut between sentences. Auto (the default) picks, for each book, the smallest limit that fits 95% of its paragraphs in one post (at least 40 words). No limit keeps every paragraph whole in one post. Focus mode shows only the text of each post. Show title and author: off keeps the avatar, the chapter line and the buttons, without the book's name above each post. Post text size is in points: type a number or use \u{2212} and +, in steps of 0.5. The default, 16.5, and the line spacing match the X iPhone app. The accessibility text sizes in iOS Settings still make posts larger. Read in context uses the same font and size as the feed. A post shows “Show more” only when its text would fill more than half of the screen. Scroll back through the book: in One book mode, scroll up past where you started to read earlier posts, back to the start of the book. Your place stays at the furthest post you read.")
+                    Text("Maximum words per post: a longer paragraph continues in the next post (1/2, 2/2), cut between sentences. Auto (the default) picks, for each book, the smallest limit that fits 95% of its paragraphs in one post (at least 40 words). No limit keeps every paragraph whole in one post. Focus mode shows only the text of each post. Show title and author: off keeps the avatar, the chapter line and the buttons, without the book's name above each post. Post text size is in points: type a number or use \u{2212} and +, in steps of 0.5. The default, 16.5, and the line spacing match the X iPhone app. The accessibility text sizes in iOS Settings still make posts larger. Read in context uses the same font and size as the feed. A post shows “Show more” only when its text would fill more than half of the screen. Scroll back through the book: in One book mode, scroll up past where you started to read earlier posts, back to the start of the book. Your place stays at the furthest post you read. Scroll up to read on: the feed runs the other way, so the next post comes in above and you swipe down to move on. Off (the default), the next post is below, as on X.")
                         .foregroundStyle(Theme.secondaryText)
                 }
                 .listRowBackground(Theme.secondaryBackground)

@@ -23,6 +23,8 @@ struct ChooseFeedBooksSheet: View {
         case feed
         /// The books of one reading list set; the title is the set's name.
         case readingSet(title: String)
+        /// The books of a reading plan; the title is the plan's name.
+        case plan(title: String)
     }
 
     @State private var selected: Set<UUID> = []
@@ -55,13 +57,15 @@ struct ChooseFeedBooksSheet: View {
             return "Two or more books are mixed in one feed; each continues from its own place. One book is read straight through."
         case .readingSet:
             return "The feed mixes the books of a set. The next set starts when every book in this set is finished. A book is in one set only: choosing it here moves it from its old set."
+        case .plan:
+            return "The plan keeps its order; books you add go at the end. Hold and drag a book in the plan to move it."
         }
     }
 
     private var title: String {
         switch purpose {
         case .feed: return String(localized: "Choose Books")
-        case let .readingSet(title): return title
+        case let .readingSet(title), let .plan(title): return title
         }
     }
 
@@ -181,6 +185,8 @@ struct ChooseFeedBooksSheet: View {
                     Group {
                         if case .readingSet = purpose {
                             Text("Save Set (\(chosen.count))")
+                        } else if case .plan = purpose {
+                            Text("Save Plan (\(chosen.count))")
                         } else if chosen.count == 1 {
                             Text("Read 1 Book")
                         } else {

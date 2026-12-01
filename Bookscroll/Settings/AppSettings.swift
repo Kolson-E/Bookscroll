@@ -251,8 +251,9 @@ final class AppSettings {
         static let doubleTapToBookmark = "doubleTapToLike"
         static let wordLimit = "wordLimit"
         static let scrollBackInOneBook = "scrollBackInOneBook"
+        static let scrollsUpward = "scrollsUpward"
         static let liveActivity = "liveActivity"
-        static let all = [theme, themeBrightness, accent, density, postTypeface, postTextSize, focusMode, showsTitleAndAuthor, doubleTapToBookmark, wordLimit, liveActivity, scrollBackInOneBook]
+        static let all = [theme, themeBrightness, accent, density, postTypeface, postTextSize, focusMode, showsTitleAndAuthor, doubleTapToBookmark, wordLimit, liveActivity, scrollBackInOneBook, scrollsUpward]
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -277,6 +278,9 @@ final class AppSettings {
     var liveActivity: Bool { didSet { defaults.set(liveActivity, forKey: Key.liveActivity) } }
     /// One book mode: scrolling up goes back through the book. Your place still only moves forward.
     var scrollBackInOneBook: Bool { didSet { defaults.set(scrollBackInOneBook, forKey: Key.scrollBackInOneBook) } }
+    /// The feed goes upward: the next post comes in above, and you scroll up to read on. Off
+    /// (the default): the next post is below, as on X.
+    var scrollsUpward: Bool { didSet { defaults.set(scrollsUpward, forKey: Key.scrollsUpward) } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -294,6 +298,7 @@ final class AppSettings {
         wordLimit = defaults.object(forKey: Key.wordLimit) == nil ? WordLimit.standard : WordLimit(storage: defaults.integer(forKey: Key.wordLimit))
         liveActivity = Self.bool(defaults, Key.liveActivity, default: true)
         scrollBackInOneBook = Self.bool(defaults, Key.scrollBackInOneBook, default: false)
+        scrollsUpward = Self.bool(defaults, Key.scrollsUpward, default: false)
     }
 }
 

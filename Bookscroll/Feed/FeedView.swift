@@ -8,6 +8,7 @@ struct FeedView: View {
     @AppStorage("singleBookID") private var singleBookID = ""
     @AppStorage("feedShelfID") private var feedShelfID = ""
     @AppStorage(FeedModeChoice.chosenBooksKey) private var chosenBookIDs = ""
+    @AppStorage(FeedModeChoice.planIDKey) private var feedPlanID = ""
     @State private var isChoosingBooks = false
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
@@ -34,7 +35,9 @@ struct FeedView: View {
             focusShelfID: focusShelfID,
             shelves: app.shelves.shelves,
             chosenBookIDs: chosenBookIDs,
-            readingSets: app.readingList.sets
+            readingSets: app.readingList.sets,
+            planID: feedPlanID,
+            plans: app.readingPlans.plans
         )
     }
 
@@ -45,6 +48,7 @@ struct FeedView: View {
 
     private static let shelfTagPrefix = "shelf:"
     private static let chosenTag = "books"
+    private static let planTagPrefix = "plan:"
 
     /// "mix", a book id, or "shelf:" and a shelf id. Drives the mode picker.
     private var modeSelection: Binding<String> {
@@ -56,6 +60,7 @@ struct FeedView: View {
                 case "shelf": return Self.shelfTagPrefix + feedShelfID
                 case "books": return Self.chosenTag
                 case FeedModeChoice.readingListTag: return FeedModeChoice.readingListTag
+                case FeedModeChoice.planTag: return Self.planTagPrefix + feedPlanID
                 default: return "mix"
                 }
             },
@@ -68,6 +73,9 @@ struct FeedView: View {
                     modeRaw = "books"
                 } else if value == FeedModeChoice.readingListTag {
                     modeRaw = FeedModeChoice.readingListTag
+                } else if value.hasPrefix(Self.planTagPrefix) {
+                    feedPlanID = String(value.dropFirst(Self.planTagPrefix.count))
+                    modeRaw = FeedModeChoice.planTag
                 } else if value.hasPrefix(Self.shelfTagPrefix) {
                     feedShelfID = String(value.dropFirst(Self.shelfTagPrefix.count))
                     modeRaw = "shelf"
@@ -123,12 +131,12 @@ struct FeedView: View {
             .themedNavigationBar()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { modeMenu }
-                if singleModeBookID != nil {
+                if feed.mode.readsInOrder {
                     // The book and its current chapter; a tap shows the place in the chapter.
                     ToolbarItem(placement: .principal) { ChapterTitleView(feed: feed) }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if let id = singleModeBookID {
+                    if let id = singleModeBookID ?? feed.planBookID {
                         Button {
                             app.presentJump(bookID: id)
                         } label: {
@@ -158,6 +166,8 @@ struct FeedView: View {
         .onChange(of: focusShelfID) { configureFeed() }
         .onChange(of: app.shelves.shelves) { configureFeed() }
         .onChange(of: app.readingList.sets) { configureFeed() }
+        .onChange(of: feedPlanID) { configureFeed() }
+        .onChange(of: app.readingPlans.plans) { configureFeed() }
         .onChange(of: AppSettings.shared.wordLimit) { configureFeed() }
         .onChange(of: feed.mode) { _, mode in
             if mode == .mix && modeRaw != "mix" { modeRaw = "mix" }
@@ -170,6 +180,10 @@ struct FeedView: View {
 
     private var timeline: some View {
         @Bindable var feed = app.feed
+        // Settings › "Scroll up to read on": the scroll view is drawn upside down and each
+        // row the right way up, so the list runs upward and its logic (paging, places,
+        // reading stats) stays the same.
+        let upward = AppSettings.shared.scrollsUpward
         return ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(feed.posts) { post in
@@ -179,8 +193,10 @@ struct FeedView: View {
                         highlights: app.marks.highlightRanges(for: post),
                         bookmarkHighlights: app.marks.bookmarkHighlights(for: post),
                         actions: app.actions(for: post),
-                        showsResumeLine: post.id == feed.resumeLineID
+                        showsResumeLine: post.id == feed.resumeLineID,
+                        upward: upward
                     )
+                    .flippedVertically(upward)
                     .onAppear { feed.postAppeared(post.id) }
                     // Reading stats: how long the post is on screen (see `ReadingExposure`).
                     .background {
@@ -195,6 +211,7 @@ struct FeedView: View {
                     .onDisappear { feed.postVisibility(post.id, isVisible: false) }
                 }
                 FeedFooter(isAtEnd: feed.isAtEnd)
+                    .flippedVertically(upward)
                     .id("feed-footer")
                     .onAppear { feed.loadMore() }
             }
@@ -214,6 +231,9 @@ struct FeedView: View {
             }
         }
         .scrollPosition(id: $feed.scrolledID)
+        .flippedVertically(upward)
+        // The indicator of a flipped scroll view moves the wrong way.
+        .scrollIndicators(upward ? .hidden : .automatic)
         .refreshable { feed.refresh() }
         .onChange(of: feed.scrolledID) { _, id in feed.didScroll(to: id) }
     }
@@ -250,6 +270,16 @@ struct FeedView: View {
                     app.presentReadingList()
                 } label: {
                     Label(app.readingList.sets.isEmpty ? LocalizedStringKey("Make a Reading List\u{2026}") : LocalizedStringKey("Edit Reading List\u{2026}"), systemImage: "square.and.pencil")
+                }
+            }
+            if !app.readingPlans.plans.isEmpty {
+                Section("Reading plan") {
+                    ForEach(app.readingPlans.plans) { plan in
+                        let tag = Self.planTagPrefix + plan.id.uuidString
+                        MenuChoice(title: plan.name, symbol: "books.vertical", isSelected: selection.wrappedValue == tag) {
+                            selection.wrappedValue = tag
+                        }
+                    }
                 }
             }
             if !app.shelves.shelves.isEmpty {
@@ -290,6 +320,7 @@ struct FeedView: View {
         case .single: return "book.closed"
         case .shelf: return "books.vertical"
         case .readingList: return "list.number"
+        case .plan: return "books.vertical"
         }
     }
 
@@ -300,6 +331,7 @@ struct FeedView: View {
         case let .shelf(shelf) where shelf.id == FeedModeChoice.chosenBooksID: return "Chosen books: \(shelf.name)"
         case let .shelf(shelf): return "Shelf: \(shelf.name)"
         case .readingList: return "Reading list: \(app.feed.title)"
+        case let .plan(plan): return "Reading plan: \(plan.name), \(app.feed.title)"
         }
     }
 
@@ -320,6 +352,7 @@ struct FeedView: View {
         switch app.feed.mode {
         case let .single(id): return [id]
         case let .shelf(shelf): return shelf.bookIDs
+        case let .plan(plan): return app.feed.planBookID.map { [$0] } ?? Array(plan.bookIDs.prefix(1))
         case .mix, .readingList: return []
         }
     }
@@ -372,6 +405,13 @@ struct FeedView: View {
 
 /// One choice in a menu: a checkmark when selected, else its symbol (if any).
 @MainActor
+extension View {
+    /// Drawn upside down when `isOn` (Settings › "Scroll up to read on").
+    func flippedVertically(_ isOn: Bool) -> some View {
+        scaleEffect(x: 1, y: isOn ? -1 : 1, anchor: .center)
+    }
+}
+
 struct MenuChoice: View {
     let title: String
     var symbol: String?

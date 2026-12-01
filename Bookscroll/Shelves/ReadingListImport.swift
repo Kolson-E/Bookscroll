@@ -1,9 +1,9 @@
 import Foundation
 
-/// Turns picked files and folders into reading list sets, in order.
+/// Puts picked files and folders in reading order (for a reading plan).
 ///
-/// - A folder's book files that sit directly in it are one set each, read one after another.
-/// - Each subfolder is one set named after it; its books are read together (mixed).
+/// - A folder's book files that sit directly in it are one step each.
+/// - Each subfolder is one step named after it, holding its books.
 /// - Order is by name as the Files app sorts it ("2 Dune" before "10 Emma").
 /// - Several picked items: the same rules, as if they were the contents of one folder.
 enum ReadingListImport {
@@ -70,16 +70,16 @@ enum ReadingListImport {
         return sameExtension && stem.contains(where: { $0.isLetter || $0.isNumber }) ? rest : fileName
     }
 
-    /// The steps called by `name`: "Name" for one set, else "Name 1", "Name 2", …. An empty
-    /// name keeps the steps' own names.
-    static func named(_ steps: [Step], _ name: String) -> [Step] {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return steps }
-        return steps.enumerated().map { index, step in
-            var copy = step
-            copy.name = steps.count == 1 ? name : "\(name) \(index + 1)"
-            return copy
+    /// Every file of `steps`, in reading plan order: the steps in order, and the files of a
+    /// subfolder by name as the Files app sorts it. Each file once.
+    static func planOrder(_ steps: [Step]) -> [(file: URL, scope: URL?)] {
+        var seen = Set<URL>()
+        return steps.flatMap { step in
+            step.files
+                .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+                .map { (file: $0, scope: step.scope) }
         }
+        .filter { seen.insert($0.file.standardizedFileURL).inserted }
     }
 
     private static func sortedSteps(_ groups: [(key: String, step: Step)]) -> [Step] {

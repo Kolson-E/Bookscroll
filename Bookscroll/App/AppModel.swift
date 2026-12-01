@@ -240,10 +240,10 @@ final class AppModel {
     /// so the list keeps its scroll position.
     private(set) var libraryListVersion = 0
     var errorMessage: String?
-    /// Books being imported into the reading list (Import Books in Order); nil when none.
-    var readingListImport: ReadingListImportProgress?
-    /// What the last reading list import could not do, shown in the reading list.
-    var readingListImportNote: String?
+    /// Books being imported into a reading plan (Reading Plan from Folder); nil when none.
+    var planImport: PlanImportProgress?
+    /// What the last reading plan import could not do, shown in the Shelves tab.
+    var planImportNote: String?
 
     let container: ModelContainer
     /// Reads the library off the main thread (Saved, search, widgets, Spotlight, reader).
@@ -252,6 +252,7 @@ final class AppModel {
     let marks: MarkStore
     let shelves: ShelfStore
     let readingList: ReadingListStore
+    let readingPlans: ReadingPlanStore
     let feed: FeedViewModel
     let importer: ImportManager
     let folderSync: FolderSync
@@ -276,6 +277,7 @@ final class AppModel {
         folderSync: FolderSync? = nil,
         bookFinder: BookFinder? = nil,
         readingList: ReadingListStore? = nil,
+        readingPlans: ReadingPlanStore? = nil,
         stats: ReadingStats? = nil,
         platform: Bool = false
     ) {
@@ -287,6 +289,7 @@ final class AppModel {
         self.marks = MarkStore(store: store)
         self.shelves = ShelfStore(context: container.mainContext)
         self.readingList = readingList ?? ReadingListStore()
+        self.readingPlans = readingPlans ?? ReadingPlanStore()
         self.feed = FeedViewModel(store: store)
         self.importer = ImportManager(container: container)
         self.folderSync = folderSync ?? FolderSync()
@@ -533,6 +536,7 @@ final class AppModel {
     private func bookWasReplaced(_ old: UUID, by new: UUID) {
         shelves.replaceEverywhere(old, with: new)
         readingList.replaceEverywhere(old, with: new)
+        readingPlans.replaceEverywhere(old, with: new)
         let defaults = UserDefaults.standard
         if defaults.string(forKey: "singleBookID") == old.uuidString {
             defaults.set(new.uuidString, forKey: "singleBookID")
@@ -860,6 +864,7 @@ final class AppModel {
                 store.forgetBook(id: id)
                 shelves.removeEverywhere(id)
                 readingList.removeEverywhere(id)
+                readingPlans.removeEverywhere(id)
                 CoverStore.removeAll(bookID: id, in: CoverCache.shared.folder)
                 CoverCache.shared.invalidate(id)
                 BookImageStore.remove(bookID: id, in: BookImageCache.shared.root)
@@ -879,6 +884,7 @@ final class AppModel {
         let ids = store.allBooks().map(\.id)
         let shelfList = shelves.shelves
         let readingSets = readingList.sets.map { (name: readingList.displayName(of: $0), bookIDs: $0.bookIDs) }
+        let plans = readingPlans.plans.map { (name: $0.name, bookIDs: $0.bookIDs) }
         let container = self.container
         let folder = CoverCache.shared.folder
         return try await Task.detached(priority: .userInitiated) {
@@ -896,7 +902,10 @@ final class AppModel {
             let sets = readingSets.map { set in
                 LibraryBackup.ShelfBackup(name: set.name, books: set.bookIDs.compactMap { indexByID[$0] })
             }
-            return try LibraryBackup(createdAt: now, books: states, shelves: shelves, readingList: sets).encoded()
+            let planBackups = plans.map { plan in
+                LibraryBackup.ShelfBackup(name: plan.name, books: plan.bookIDs.compactMap { indexByID[$0] })
+            }
+            return try LibraryBackup(createdAt: now, books: states, shelves: shelves, readingList: sets, readingPlans: planBackups).encoded()
         }.value
     }
 
@@ -962,6 +971,18 @@ final class AppModel {
                 .filter { readingList.set(containing: $0) == nil }
             readingList.addSet(name: set.name, bookIDs: ids)
         }
+        // Reading plans: a plan of the same name takes the backup's books (it was restored
+        // before); otherwise a new plan.
+        for plan in backup.readingPlans ?? [] {
+            let ids = plan.books.compactMap { $0 >= 0 && $0 < matches.count ? matches[$0] : nil }
+            guard !ids.isEmpty else { continue }
+            if let existing = readingPlans.plans.first(where: { $0.name.caseInsensitiveCompare(plan.name) == .orderedSame }) {
+                let extra = existing.bookIDs.filter { !ids.contains($0) }
+                readingPlans.setBooks(ids + extra, of: existing.id)
+            } else {
+                readingPlans.add(name: plan.name, bookIDs: ids)
+            }
+        }
         libraryDidChange()
         feed.reloadFromLibrary()
         let missing = zip(backup.books, matches).filter { $0.1 == nil }.map(\.0.title)
@@ -1007,6 +1028,12 @@ final class AppModel {
     func jump(bookID: UUID, offset: Int) {
         readerRequest = nil
         jumpRequest = nil
+        // In a reading plan, a jump in the book the plan reads now stays in the plan.
+        if case .plan = feed.mode, feed.planBookID == bookID {
+            feed.jump(bookID: bookID, offset: offset)
+            selectedTab = .feed
+            return
+        }
         let defaults = UserDefaults.standard
         defaults.set("single", forKey: "feedMode")
         defaults.set(bookID.uuidString, forKey: "singleBookID")

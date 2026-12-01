@@ -54,8 +54,10 @@ final class FeedViewModel {
     @ObservationIgnored private var pendingTopBook: UUID?
     /// Top visible post, bound to the scroll view.
     var scrolledID: String?
-    /// One book mode: the book's chapters, for the chapter under the title.
+    /// One book and plan mode: the chapters of the top post's book, for the chapter under the title.
     private(set) var chapterTable: [ChapterEntry] = []
+    /// The book `chapterTable` belongs to.
+    @ObservationIgnored private var chapterTableBookID: UUID?
     /// Settings › "Scroll back through the book": One book mode loads earlier posts back to the
     /// start of the book, not only to the start of the chapter.
     @ObservationIgnored var scrollsBack: @MainActor () -> Bool = { AppSettings.shared.scrollBackInOneBook }
@@ -69,13 +71,37 @@ final class FeedViewModel {
 
     /// One book mode: the chapter of the post at the top of the screen and the place in it.
     var chapterPlace: ChapterPlace? {
-        guard case .single = mode else { return nil }
-        var top = posts.first
+        guard mode.readsInOrder, let top = topPost else { return nil }
+        let chapters = top.bookID == chapterTableBookID ? chapterTable : []
+        return ChapterPlace.at(offset: top.segment.charStart, chapters: chapters, total: top.bookTotalCharacters, label: top.segment.chapter)
+    }
+
+    /// The post at the top of the screen (the first post before the feed scrolls).
+    private var topPost: FeedPost? {
         if let id = scrolledID, let index = engine?.index(ofPost: id), posts.indices.contains(index) {
-            top = posts[index]
+            return posts[index]
         }
-        guard let top else { return nil }
-        return ChapterPlace.at(offset: top.segment.charStart, chapters: chapterTable, total: top.bookTotalCharacters, label: top.segment.chapter)
+        return posts.first
+    }
+
+    /// Plan mode: the book of the post at the top of the screen, the one being read.
+    var planBookID: UUID? {
+        guard case .plan = mode else { return nil }
+        return topPost?.bookID
+    }
+
+    /// Loads the chapters of the top post's book when that book changed (plan mode moves
+    /// from book to book).
+    private func updateChapterTable() {
+        let bookID: UUID?
+        switch mode {
+        case let .single(id): bookID = id
+        case .plan: bookID = topPost?.bookID
+        case .mix, .shelf, .readingList: bookID = nil
+        }
+        guard bookID != chapterTableBookID else { return }
+        chapterTableBookID = bookID
+        chapterTable = bookID.map { store.chapters(bookID: $0) } ?? []
     }
 
     var title: String {
@@ -84,6 +110,9 @@ final class FeedViewModel {
             return books.first { $0.id == id }?.title ?? "Feed"
         case let .shelf(shelf):
             return shelf.name
+        case let .plan(plan):
+            // The book being read; the mode menu names the plan.
+            return topPost.map(\.bookTitle) ?? plan.name
         case let .readingList(list):
             // The set of the post at the top of the screen.
             var top = posts.first?.bookID
@@ -123,7 +152,7 @@ final class FeedViewModel {
     /// of the book with "Scroll back through the book"), and keeps the post at the top of the
     /// screen where it is.
     func loadEarlier() {
-        guard let engine, case .single = mode else { return }
+        guard let engine, mode.readsInOrder else { return }
         let wholeBook = scrollsBack()
         guard wholeBook ? engine.hasEarlierPosts : engine.hasEarlierPostsInChapter else { return }
         let top = scrolledID
@@ -135,6 +164,7 @@ final class FeedViewModel {
     /// Called when the top visible post changes. That post and all posts above it count as shown.
     func didScroll(to id: String?) {
         guard let id, let engine else { return }
+        if case .plan = mode { updateChapterTable() }
         if mode == .mix, let post = engine.index(ofPost: id).map({ engine.posts[$0] }) {
             pendingTopBook = post.bookID
         }
@@ -331,11 +361,6 @@ final class FeedViewModel {
             mode = .mix
         }
         prefetcher.configure(mode: mode, books: books, style: style)
-        if case let .single(id) = mode {
-            chapterTable = store.chapters(bookID: id)
-        } else if !chapterTable.isEmpty {
-            chapterTable = []
-        }
         BookImageCache.shared.prefetchEntries(books.map(\.id))
         let engine = FeedEngine(
             source: prefetcher,
@@ -354,6 +379,8 @@ final class FeedViewModel {
         exposure.reset()
         sync()
         scrolledID = posts.first?.id
+        chapterTableBookID = nil
+        updateChapterTable()
     }
 
     private func sync() {

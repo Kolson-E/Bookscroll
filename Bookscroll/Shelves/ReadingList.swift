@@ -119,17 +119,6 @@ final class ReadingListStore {
         save(all)
     }
 
-    /// Adds `bookID` at the end of the set `setID`, or as a new set named `name` when that set
-    /// is gone (or nil). Returns the set's id.
-    @discardableResult
-    func append(_ bookID: UUID, toSet setID: UUID?, name: String) -> UUID? {
-        if let setID, let set = set(id: setID) {
-            setBooks(set.bookIDs.filter { $0 != bookID } + [bookID], of: setID)
-            return setID
-        }
-        return addSet(name: name, bookIDs: [bookID])
-    }
-
     func rename(_ setID: UUID, to name: String) {
         save(sets.map { existing in
             var copy = existing
@@ -140,6 +129,11 @@ final class ReadingListStore {
 
     func delete(_ setID: UUID) {
         save(sets.filter { $0.id != setID })
+    }
+
+    /// Deletes several sets at once.
+    func delete(_ setIDs: Set<UUID>) {
+        save(sets.filter { !setIDs.contains($0.id) })
     }
 
     /// Moves a set one place up (-1) or down (+1).

@@ -1,38 +1,73 @@
 import SwiftUI
 
-/// Shelves: the reader's own groups of books. A shelf can be read as its own feed.
+/// Shelves: the reader's own groups of books, and the reading plans. A shelf can be read as
+/// its own feed; a plan is read one book after another.
 @MainActor
 struct ShelvesView: View {
     @Environment(AppModel.self) private var app
-    @State private var path: [UUID] = []
+    @State private var path = NavigationPath()
     @State private var isNaming = false
-    @State private var isImportingFolder = false
+    @State private var isImportingPlan = false
+    /// Select mode: plans and shelves are ticked, then deleted together.
+    @State private var isSelecting = false
+    @State private var selection: Set<UUID> = []
+    @State private var isConfirmingDelete = false
+
+    private var plans: [ReadingPlan] { app.readingPlans.plans }
+    private var allIDs: [UUID] { plans.map(\.id) + app.shelves.shelves.map(\.id) }
+    private var isEmpty: Bool { plans.isEmpty && app.shelves.shelves.isEmpty && app.planImport == nil }
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                ForEach(app.shelves.shelves) { shelf in
-                    NavigationLink(value: shelf.id) {
-                        ShelfRow(shelf: shelf)
+            List(selection: isSelecting ? $selection : nil) {
+                if !plans.isEmpty || app.planImport != nil || app.planImportNote != nil {
+                    Section {
+                        ForEach(plans) { plan in
+                            NavigationLink(value: PlanRoute(id: plan.id)) {
+                                ReadingPlanRow(plan: plan)
+                            }
+                            .listRowBackground(Theme.background)
+                            .accessibilityIdentifier("plan.row")
+                        }
+                        .onDelete { offsets in
+                            let ids = offsets.map { plans[$0].id }
+                            for id in ids { app.readingPlans.delete(id) }
+                        }
+                        .onMove { app.readingPlans.move(fromOffsets: $0, toOffset: $1) }
+                        planImportStatus
+                    } header: {
+                        sectionHeader(String(localized: "Reading Plans"))
                     }
-                    .listRowBackground(Theme.background)
-                    .accessibilityIdentifier("shelf.row")
                 }
-                .onDelete { offsets in
-                    let ids = offsets.map { app.shelves.shelves[$0].id }
-                    for id in ids { app.shelves.delete(id) }
+                Section {
+                    ForEach(app.shelves.shelves) { shelf in
+                        NavigationLink(value: shelf.id) {
+                            ShelfRow(shelf: shelf)
+                        }
+                        .listRowBackground(Theme.background)
+                        .accessibilityIdentifier("shelf.row")
+                    }
+                    .onDelete { offsets in
+                        let ids = offsets.map { app.shelves.shelves[$0].id }
+                        for id in ids { app.shelves.delete(id) }
+                    }
+                    .onMove { app.shelves.move(fromOffsets: $0, toOffset: $1) }
+                } header: {
+                    if !plans.isEmpty && !app.shelves.shelves.isEmpty {
+                        sectionHeader(String(localized: "Shelves"))
+                    }
                 }
-                .onMove { app.shelves.move(fromOffsets: $0, toOffset: $1) }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
+            .modifier(ForcedEditMode(isOn: isSelecting))
             .overlay {
-                if app.shelves.shelves.isEmpty {
+                if isEmpty {
                     ContentUnavailableView {
                         Label("No shelves", systemImage: "square.stack")
                     } description: {
-                        Text("Group books, like \u{201C}Holiday reading\u{201D} or \u{201C}Philosophy\u{201D}. A book can be on more than one shelf, and a shelf can be read as its own feed.")
+                        Text("Group books, like \u{201C}Holiday reading\u{201D} or \u{201C}Philosophy\u{201D}. A book can be on more than one shelf, and a shelf can be read as its own feed. A reading plan reads a numbered folder of books one after another.")
                             .foregroundStyle(Theme.secondaryText)
                     } actions: {
                         Button { startNaming() } label: {
@@ -40,49 +75,167 @@ struct ShelvesView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("shelves.empty.new")
+                        Button { isImportingPlan = true } label: {
+                            Label("Reading Plan from Folder", systemImage: "books.vertical")
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("shelves.empty.plan")
                     }
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                ReadingListEntry()
+                if !isSelecting { ReadingListEntry() }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelecting {
+                    SelectionBar(
+                        count: selection.count,
+                        total: allIDs.count,
+                        selectAll: { selection = Set(allIDs) },
+                        deselectAll: { selection = [] },
+                        delete: { isConfirmingDelete = true },
+                        identifierPrefix: "shelves"
+                    )
+                }
             }
             .navigationTitle("Shelves")
             .themedNavigationBar()
             .navigationDestination(for: UUID.self) { id in
                 ShelfDetailView(shelfID: id)
             }
+            .navigationDestination(for: PlanRoute.self) { route in
+                ReadingPlanDetailView(planID: route.id)
+            }
             .toolbar {
-                if !app.shelves.shelves.isEmpty {
+                if !allIDs.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(isSelecting ? String(localized: "Done") : String(localized: "Select")) {
+                            withAnimation {
+                                isSelecting.toggle()
+                                selection = []
+                            }
+                        }
+                        .accessibilityHint(isSelecting ? "Leaves select mode" : "Tick several plans or shelves to delete them together")
+                        .accessibilityIdentifier("shelves.select")
+                    }
+                }
+                if !isSelecting && !allIDs.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         EditButton()
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { startNaming() } label: {
-                            Label("New Shelf", systemImage: "square.stack")
+                if !isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button { startNaming() } label: {
+                                Label("New Shelf", systemImage: "square.stack")
+                            }
+                            .accessibilityIdentifier("shelves.newShelf")
+                            Button { isImportingPlan = true } label: {
+                                Label("Reading Plan from Folder\u{2026}", systemImage: "books.vertical")
+                            }
+                            .accessibilityIdentifier("shelves.planFromFolder")
+                        } label: {
+                            Label("New", systemImage: "plus")
                         }
-                        .accessibilityIdentifier("shelves.newShelf")
-                        Button { isImportingFolder = true } label: {
-                            Label("Reading List from Folder\u{2026}", systemImage: "folder.badge.plus")
-                        }
-                        .accessibilityIdentifier("shelves.readingListFromFolder")
-                    } label: {
-                        Label("New", systemImage: "plus")
+                        .accessibilityHint("A new shelf, or a reading plan from a folder")
+                        .accessibilityIdentifier("shelves.new")
                     }
-                    .accessibilityHint("A new shelf, or a reading list from a folder")
-                    .accessibilityIdentifier("shelves.new")
                 }
             }
-            .nameSheet(isPresented: $isNaming, title: String(localized: "New Shelf"), confirmTitle: String(localized: "Create"), allowsEmpty: true, identifier: "shelf.name") { name in
-                if let id = app.shelves.create(name: ShelfStore.newShelfName(name)) { path = [id] }
+            .onChange(of: allIDs) { _, ids in selection.formIntersection(ids) }
+            .confirmationDialog(deleteTitle, isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                Button(String(localized: "Delete"), role: .destructive) {
+                    for id in selection {
+                        if app.readingPlans.plan(id: id) != nil {
+                            app.readingPlans.delete(id)
+                        } else {
+                            app.shelves.delete(id)
+                        }
+                    }
+                    selection = []
+                    isSelecting = false
+                }
+            } message: {
+                Text("The books stay in your library, with their places.")
             }
-            .readingListFolderImport(isPresented: $isImportingFolder, showsProblemsAsAlert: true)
+            .nameSheet(isPresented: $isNaming, title: String(localized: "New Shelf"), confirmTitle: String(localized: "Create"), allowsEmpty: true, identifier: "shelf.name") { name in
+                if let id = app.shelves.create(name: ShelfStore.newShelfName(name)) { path.append(id) }
+            }
+            .readingPlanFolderImport(isPresented: $isImportingPlan) { id in
+                path.append(PlanRoute(id: id))
+            }
+        }
+    }
+
+    private var deleteTitle: String {
+        let planCount = selection.filter { app.readingPlans.plan(id: $0) != nil }.count
+        let shelfCount = selection.count - planCount
+        switch (planCount, shelfCount) {
+        case (_, 0): return planCount == 1 ? String(localized: "Delete 1 reading plan?") : String(localized: "Delete \(planCount) reading plans?")
+        case (0, _): return shelfCount == 1 ? String(localized: "Delete 1 shelf?") : String(localized: "Delete \(shelfCount) shelves?")
+        default: return String(localized: "Delete \(planCount) plans and \(shelfCount) shelves?")
+        }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.secondaryText)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// A plan import: its progress, then anything it could not add.
+    @ViewBuilder
+    private var planImportStatus: some View {
+        if let progress = app.planImport {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Adding books to the plan: \(progress.done) of \(progress.total)")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.primaryText)
+                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+            }
+            .padding(.vertical, 4)
+            .listRowBackground(Theme.background)
+            .selectionDisabled()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("shelves.planImportProgress")
+        } else if let note = app.planImportNote {
+            HStack(alignment: .top, spacing: 8) {
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondaryText)
+                Spacer(minLength: 0)
+                Button {
+                    app.planImportNote = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Dismiss")
+            }
+            .listRowBackground(Theme.background)
+            .selectionDisabled()
         }
     }
 
     private func startNaming() {
         isNaming = true
+    }
+}
+
+/// Select mode: the list is in edit mode, with ticks. Otherwise the list keeps the edit mode
+/// it has, so the Edit button still reorders.
+private struct ForcedEditMode: ViewModifier {
+    let isOn: Bool
+    @Environment(\.editMode) private var inherited
+
+    func body(content: Content) -> some View {
+        let mode: Binding<EditMode>? = isOn ? .constant(.active) : inherited
+        return content.environment(\.editMode, mode)
     }
 }
 
