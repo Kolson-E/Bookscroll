@@ -47,7 +47,7 @@ final class BookscrollUITests: XCTestCase {
 
     /// Top and bottom (points) of the bright pixels inside `rect`: the ink of an icon or text
     /// drawn light on a dark background. Nil when there are none.
-    private func inkExtent(_ app: XCUIApplication, in rect: CGRect) -> ClosedRange<CGFloat>? {
+    private func inkExtent(_ app: XCUIApplication, in rect: CGRect, threshold: UInt8 = 128) -> ClosedRange<CGFloat>? {
         let image = XCUIScreen.main.screenshot().image
         guard let cg = image.cgImage, app.frame.width > 0,
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
@@ -71,7 +71,7 @@ final class BookscrollUITests: XCTestCase {
                 let brightness = (0..<width).map { max(data[row + $0 * 4], data[row + $0 * 4 + 1], data[row + $0 * 4 + 2]) }
                 profile.append("\(Int((pixels.minY + CGFloat(y)) / scale)):\(brightness.max() ?? 0)/\(brightness.filter { $0 > 128 }.count)")
             }
-            if (0..<width).contains(where: { max(data[row + $0 * 4], data[row + $0 * 4 + 1], data[row + $0 * 4 + 2]) > 128 }) { rows.append(y) }
+            if (0..<width).contains(where: { max(data[row + $0 * 4], data[row + $0 * 4 + 1], data[row + $0 * 4 + 2]) > threshold }) { rows.append(y) }
         }
         print("DEBUG: rows (y:max/bright) \(profile.joined(separator: " "))")
         guard let first = rows.first, let last = rows.last else { return nil }
@@ -1126,8 +1126,11 @@ final class BookscrollUITests: XCTestCase {
         let feedTab = app.tabBars.buttons["Feed"].firstMatch.frame
         let ink = inkExtent(app, in: feedTab.insetBy(dx: 4, dy: 0))
         print("DEBUG: tab bar button \(feedTab), icon ink \(String(describing: ink))")
+        // The icons of the other tabs are as bright as the selected one, as on X (iOS dims them).
         let libraryTab = app.tabBars.buttons["Library"].firstMatch.frame
-        print("DEBUG: library button \(libraryTab), icon ink \(String(describing: inkExtent(app, in: libraryTab.insetBy(dx: 4, dy: 0))))")
+        let libraryInk = inkExtent(app, in: libraryTab.insetBy(dx: 4, dy: 0), threshold: 200)
+        print("DEBUG: library button \(libraryTab), bright icon ink \(String(describing: libraryInk))")
+        XCTAssertNotNil(libraryInk, "The Library icon is drawn at full brightness, not dimmed")
         XCTAssertNotNil(ink, "The Feed icon is drawn")
         if let ink {
             XCTAssertLessThanOrEqual(ink.upperBound - ink.lowerBound, 30, "Only an icon, no name under it")

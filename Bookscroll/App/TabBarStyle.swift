@@ -19,8 +19,8 @@ struct TabBarIcon: Equatable {
     static let all: [TabBarIcon] = [.feed, .library, .shelves, .saved, .settings]
 }
 
-/// X's tab bar: icons only, with no names under them. Every icon is in the text colour; the
-/// selected tab shows its icon filled, the others outlined. SwiftUI's TabView has no
+/// X's tab bar: icons only, with no names under them. Every icon is in the text colour, at
+/// full brightness; the selected tab shows its icon filled, the others outlined. SwiftUI's TabView has no
 /// icon-only style, so this view finds the window's UITabBar and sets its items: no title
 /// (the name stays as the VoiceOver label), the two icons, and each icon moved to the middle
 /// of its button, a little lower (`iconDrop`). The move is measured: the app finds where iOS drew the icon and shifts it by
@@ -73,7 +73,32 @@ final class TabBarStyleView: UIView {
             item.image = Self.image(icon.symbol, color: color)
             item.selectedImage = Self.image(icon.selectedSymbol, color: color)
         }
+        fullBrightness(in: tabBar, color: color)
         centreIcons(in: tabBar)
+    }
+
+    /// X draws the icons of the tabs that are not selected as bright as the selected one (only
+    /// outlined, not filled). iOS dims them (iOS 26 to about half), even for pictures drawn in
+    /// their own colour: the bar's colours for both states are set to the text colour, and an
+    /// icon that iOS made see-through is made solid again.
+    private func fullBrightness(in tabBar: UITabBar, color: UIColor) {
+        if tabBar.unselectedItemTintColor != color { tabBar.unselectedItemTintColor = color }
+        if tabBar.tintColor != color { tabBar.tintColor = color }
+        func update(_ appearance: UITabBarAppearance) -> UITabBarAppearance? {
+            let layouts = [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance]
+            guard layouts.contains(where: { $0.normal.iconColor != color || $0.selected.iconColor != color }) else { return nil }
+            let copy = appearance.copy()
+            for layout in [copy.stackedLayoutAppearance, copy.inlineLayoutAppearance, copy.compactInlineLayoutAppearance] {
+                layout.normal.iconColor = color
+                layout.selected.iconColor = color
+            }
+            return copy
+        }
+        if let standard = update(tabBar.standardAppearance) { tabBar.standardAppearance = standard }
+        if let edge = tabBar.scrollEdgeAppearance, let updated = update(edge) { tabBar.scrollEdgeAppearance = updated }
+        for button in Self.tabButtons(in: tabBar) {
+            if let imageView = Self.firstImageView(in: button), imageView.alpha < 1 { imageView.alpha = 1 }
+        }
     }
 
     /// Without a title iOS leaves the icon where it sits above a title, near the top of the
