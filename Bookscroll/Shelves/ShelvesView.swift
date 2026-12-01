@@ -77,8 +77,12 @@ struct ShelvesView: View {
                         .accessibilityIdentifier("shelves.empty.new")
                         Button { isImportingPlan = true } label: {
                             Label("Reading Plan from Folder", systemImage: "books.vertical")
+                                .foregroundStyle(Theme.primaryText)
                         }
                         .buttonStyle(.bordered)
+                        // The text colour on a faint fill: the accent on its own tint was only
+                        // just readable on Sepia.
+                        .tint(Theme.secondaryText)
                         .accessibilityIdentifier("shelves.empty.plan")
                     }
                 }
