@@ -86,30 +86,32 @@ struct RootView: View {
     var body: some View {
         @Bindable var app = app
         let settings = AppSettings.shared
+        // Read here, so a change of the icons' space draws the tabs again.
+        let tabIconSpace = TabIconLayout.shared.topSpace
         TabView(selection: $app.selectedTab) {
             FeedView()
                 .themedTabBar()
-                .tabItem { TabBarIcon.feed.label(color: tabIconColor) }
+                .tabItem { TabBarIcon.feed.label(color: tabIconColor, space: tabIconSpace) }
                 .tag(AppModel.Tab.feed)
             LibraryView()
                 .themedTabBar()
-                .tabItem { TabBarIcon.library.label(color: tabIconColor) }
+                .tabItem { TabBarIcon.library.label(color: tabIconColor, space: tabIconSpace) }
                 .tag(AppModel.Tab.library)
             ShelvesView()
                 .themedTabBar()
-                .tabItem { TabBarIcon.shelves.label(color: tabIconColor) }
+                .tabItem { TabBarIcon.shelves.label(color: tabIconColor, space: tabIconSpace) }
                 .tag(AppModel.Tab.shelves)
             SavedView()
                 .themedTabBar()
-                .tabItem { TabBarIcon.saved.label(color: tabIconColor) }
+                .tabItem { TabBarIcon.saved.label(color: tabIconColor, space: tabIconSpace) }
                 .tag(AppModel.Tab.saved)
             SettingsView()
                 .themedTabBar()
-                .tabItem { TabBarIcon.settings.label(color: tabIconColor) }
+                .tabItem { TabBarIcon.settings.label(color: tabIconColor, space: tabIconSpace) }
                 .tag(AppModel.Tab.settings)
         }
         .background {
-            TabBarStyle(icons: TabBarIcon.all, color: UIColor(Theme.primaryText))
+            TabBarStyle(icons: TabBarIcon.all, color: UIColor(Theme.primaryText), space: tabIconSpace)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }

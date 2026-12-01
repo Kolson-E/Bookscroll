@@ -22,11 +22,11 @@ struct TabBarIcon: Equatable {
     /// A picture, not a symbol: iOS 26 draws a symbol of a tab that is not selected itself, at
     /// its own size, dimmed to grey, whatever icon the tab bar is given.
     @MainActor
-    func label(color: UIColor) -> some View {
+    func label(color: UIColor, space: CGFloat) -> some View {
         Label {
             Text(title)
         } icon: {
-            if let picture = TabBarStyleView.image(symbol, color: color) {
+            if let picture = TabBarStyleView.image(symbol, color: color, space: space) {
                 Image(uiImage: picture).renderingMode(.original)
             } else {
                 Image(systemName: symbol)
@@ -44,6 +44,8 @@ struct TabBarIcon: Equatable {
 struct TabBarStyle: UIViewRepresentable {
     let icons: [TabBarIcon]
     let color: UIColor
+    /// `TabIconLayout.topSpace`: a change updates the bar.
+    let space: CGFloat
 
     func makeUIView(context: Context) -> TabBarStyleView {
         let view = TabBarStyleView()
@@ -59,6 +61,41 @@ struct TabBarStyle: UIViewRepresentable {
     }
 }
 
+/// The clear space above each tab icon, inside its picture. The tab labels (SwiftUI) and the
+/// tab bar items (UIKit) both draw their pictures with it, and `TabBarStyleView` changes it
+/// until the icons sit where they should.
+@MainActor
+@Observable
+final class TabIconLayout {
+    static let shared = TabIconLayout()
+
+    /// Where iOS 26 puts the pictures, this space puts the icon `iconDrop` below the middle.
+    private(set) var topSpace: CGFloat = 20
+    /// The last change, and how far the icon moved per point of it (1: iOS keeps the picture's
+    /// top in place; 0.5: it keeps its middle).
+    @ObservationIgnored private var lastChange: CGFloat = 0
+    @ObservationIgnored private var lastOffset: CGFloat?
+    @ObservationIgnored private var response: CGFloat = 0.5
+
+    /// The icon is `offset` above (positive) where it should be.
+    func adjust(by offset: CGFloat) {
+        if let lastOffset, abs(lastChange) >= 0.5 {
+            let moved = lastOffset - offset
+            response = min(max(moved / lastChange, 0.25), 1)
+        }
+        lastOffset = offset
+        guard abs(offset) >= 0.5 else {
+            lastChange = 0
+            return
+        }
+        let next = ((topSpace + offset / response) * 2).rounded() / 2
+        let clamped = min(max(next, 0), 44)
+        lastChange = clamped - topSpace
+        guard lastChange != 0 else { return }
+        topSpace = clamped
+    }
+}
+
 final class TabBarStyleView: UIView {
     var icons: [TabBarIcon] = []
     var color: UIColor = .label
@@ -66,7 +103,7 @@ final class TabBarStyleView: UIView {
     /// About the stroke of X's icons, about 12 % smaller than iOS's 21 pt.
     static let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: 18.5, weight: .regular)
     /// The icons sit this far below the middle of their buttons, so they are not too close to
-    /// the bar's top edge.
+    /// the bar's top edge (see `placeIcons`).
     static let iconDrop: CGFloat = 4
 
     override func didMoveToWindow() {
@@ -90,40 +127,7 @@ final class TabBarStyleView: UIView {
             item.selectedImage = Self.image(icon.selectedSymbol, color: color)
         }
         fullBrightness(in: tabBar, color: color)
-        centreIcons(in: tabBar)
-        if ProcessInfo.processInfo.arguments.contains("-UITestTabBarDump") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak tabBar, weak window] in
-                guard let tabBar, let window else { return }
-                let probe = window.viewWithTag(Self.dumpTag) ?? {
-                    let view = UIView(frame: CGRect(x: 0, y: 120, width: 4, height: 4))
-                    view.tag = Self.dumpTag
-                    view.backgroundColor = UIColor.black.withAlphaComponent(0.02)
-                    view.isAccessibilityElement = true
-                    view.accessibilityIdentifier = "tabBarDump"
-                    window.addSubview(view)
-                    return view
-                }()
-                probe.accessibilityLabel = Self.dump(tabBar)
-            }
-        }
-    }
-
-    private static let dumpTag = 0x7AB0
-    /// The tab bar's views, for a UI test that looks into where iOS puts the icons.
-    private static func dump(_ tabBar: UITabBar) -> String {
-        func fmt(_ r: CGRect) -> String { String(format: "(%.1f,%.1f %.1fx%.1f)", r.minX, r.minY, r.width, r.height) }
-        var lines = ["bar \(fmt(tabBar.convert(tabBar.bounds, to: nil))) items \(tabBar.items?.count ?? 0) insets \(tabBar.items?.map { "\($0.imageInsets.top)" } ?? [])"]
-        func walk(_ view: UIView, depth: Int) {
-            guard depth < 9 else { return }
-            var line = String(repeating: " ", count: depth) + String(describing: type(of: view)) + " " + fmt(view.convert(view.bounds, to: nil))
-            if view.alpha < 1 { line += " a=\(view.alpha)" }
-            if view.isHidden { line += " hidden" }
-            if let imageView = view as? UIImageView, let image = imageView.image { line += " img=\(fmt(CGRect(origin: .zero, size: image.size)))" }
-            lines.append(line)
-            for subview in view.subviews { walk(subview, depth: depth + 1) }
-        }
-        walk(tabBar, depth: 0)
-        return lines.joined(separator: "\n")
+        placeIcons(in: tabBar)
     }
 
     /// X draws the icons of the tabs that are not selected as bright as the selected one (only
@@ -150,38 +154,43 @@ final class TabBarStyleView: UIView {
         }
     }
 
-    /// Without a title iOS leaves the icon where it sits above a title, near the top of the
-    /// button. Each icon is put in the middle of its button: its insets are cleared, its place
-    /// is measured, and the insets are set to the distance. The insets are set from zero each
-    /// time, never added to, so a layout that ignores them cannot make them grow. The icon
-    /// image itself has `iconDrop` of clear space at the top (see `image`), which puts the
-    /// drawn icon that much below the middle.
-    private func centreIcons(in tabBar: UITabBar) {
+    /// Puts each icon `iconDrop` below the middle of its button. iOS places a tab's picture
+    /// itself (iOS 26 centres it at a fixed height, a little above the middle, and resets
+    /// `imageInsets`), so the icon is moved inside its picture: the clear space above it
+    /// (`TabIconLayout.topSpace`). The icon's place is measured and the space changed by the
+    /// difference; the next update measures again, so it settles whichever way iOS places
+    /// the picture. Each step uses how far the last change moved the icon.
+    private func placeIcons(in tabBar: UITabBar) {
         tabBar.layoutIfNeeded()
-        // The buttons are not always direct subviews (iOS 18 puts them in a container), so they
-        // are found anywhere under the bar, left to right.
-        let buttons = Self.tabButtons(in: tabBar)
-            .sorted { $0.convert($0.bounds, to: tabBar).minX < $1.convert($1.bounds, to: tabBar).minX }
-        guard let items = tabBar.items, buttons.count == items.count else { return }
-        for (button, item) in zip(buttons, items) {
-            let applied = item.imageInsets
-            if applied != .zero {
-                item.imageInsets = .zero
-                button.setNeedsLayout()
-            }
+        for item in tabBar.items ?? [] where item.imageInsets != .zero { item.imageInsets = .zero }
+        let layout = TabIconLayout.shared
+        var offsets: [CGFloat] = []
+        var showsOldPictures = false
+        for button in Self.tabButtons(in: tabBar) {
             button.layoutIfNeeded()
-            guard let imageView = Self.firstImageView(in: button), imageView.bounds.height > 0 else {
-                item.imageInsets = applied
-                continue
-            }
+            guard let imageView = Self.firstImageView(in: button), let image = imageView.image,
+                  imageView.bounds.height > 0,
+                  let space = Self.space(of: image) else { continue }
+            if space != layout.topSpace { showsOldPictures = true }
             let frame = imageView.convert(imageView.bounds, to: button)
-            let shift = ((button.bounds.midY - frame.midY) * 2).rounded() / 2
-            let insets = abs(shift) >= 0.5 ? UIEdgeInsets(top: shift, left: 0, bottom: -shift, right: 0) : .zero
-            item.imageInsets = insets
-            if insets != applied { button.setNeedsLayout() }
+            let scale = frame.height / image.size.height
+            let iconMid = frame.minY + (space + (image.size.height - space) / 2) * scale
+            offsets.append(button.bounds.midY + Self.iconDrop - iconMid)
         }
-        tabBar.setNeedsLayout()
+        if showsOldPictures {
+            // iOS has not swapped in the pictures with the new space yet: measure again soon.
+            if pendingRetries < 10 {
+                pendingRetries += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.apply() }
+            }
+            return
+        }
+        pendingRetries = 0
+        guard !offsets.isEmpty else { return }
+        layout.adjust(by: offsets.reduce(0, +) / CGFloat(offsets.count))
     }
+
+    private var pendingRetries = 0
 
     /// The tab buttons: controls under the bar that show an icon, not nested in one another.
     private static func tabButtons(in view: UIView) -> [UIControl] {
@@ -204,26 +213,41 @@ final class TabBarStyleView: UIView {
         return nil
     }
 
-    /// The icon drawn at its size, in the colour, into a picture with `iconDrop` × 2 of clear
-    /// space at the top: centred in its button, the icon sits `iconDrop` below the middle.
-    /// A picture, not a symbol, so iOS cannot draw it at its own symbol size (iOS 26 does).
-    static func image(_ name: String, color: UIColor) -> UIImage? {
-        let key = "\(name) \(color.cgColor.components ?? [])"
+    /// The icon drawn at its size, in the colour, into a picture with clear space above it
+    /// (`TabIconLayout.topSpace`), which puts the icon where `placeIcons` measured it should
+    /// be. A picture, not a symbol, so iOS cannot draw it at its own symbol size or dim it
+    /// (iOS 26 does both to symbols).
+    static func image(_ name: String, color: UIColor, space: CGFloat = TabIconLayout.shared.topSpace) -> UIImage? {
+        let key = "\(name) \(color.cgColor.components ?? []) \(space)"
         if let cached = pictures[key] { return cached }
-        let picture = makeImage(name, color: color)
+        let picture = makeImage(name, color: color, topSpace: space)
+        if pictures.count > 200 { pictures.removeAll() }
         pictures[key] = picture
+        if let picture { spaces[sizeKey(picture.size)] = space }
         return picture
     }
 
-    /// The pictures made so far, by symbol and colour (the bar asks again on every update).
+    /// The pictures made so far, by symbol, colour and space (the bar asks on every update).
     private static var pictures: [String: UIImage] = [:]
+    /// The space above the icon of each picture made, by the picture's size: the tab bar
+    /// may show a picture that iOS copied.
+    private static var spaces: [String: CGFloat] = [:]
 
-    private static func makeImage(_ name: String, color: UIColor) -> UIImage? {
+    private static func sizeKey(_ size: CGSize) -> String {
+        String(format: "%.2fx%.2f", size.width, size.height)
+    }
+
+    /// The space above the icon in a picture this view made, or nil for another image.
+    static func space(of image: UIImage) -> CGFloat? {
+        spaces[sizeKey(image.size)]
+    }
+
+    private static func makeImage(_ name: String, color: UIColor, topSpace: CGFloat) -> UIImage? {
         guard let symbol = UIImage(systemName: name, withConfiguration: symbolConfiguration)?
             .withTintColor(color, renderingMode: .alwaysOriginal) else { return nil }
-        let size = CGSize(width: symbol.size.width, height: symbol.size.height + iconDrop * 2)
+        let size = CGSize(width: symbol.size.width, height: symbol.size.height + topSpace)
         let picture = UIGraphicsImageRenderer(size: size).image { _ in
-            symbol.draw(at: CGPoint(x: 0, y: iconDrop * 2))
+            symbol.draw(at: CGPoint(x: 0, y: topSpace))
         }
         return picture.withRenderingMode(.alwaysOriginal)
     }
