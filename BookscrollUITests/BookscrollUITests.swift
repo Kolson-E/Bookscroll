@@ -3,6 +3,11 @@ import XCTest
 /// Drives the real app. The app starts with an in-memory library (debug builds only), so the
 /// tests never touch a real library and always start from the same state.
 @MainActor
+/// `TabBarStyleView.iconDrop` in the app.
+private enum TabBarIconDrop {
+    static let points: CGFloat = 4
+}
+
 final class BookscrollUITests: XCTestCase {
     private let firstTitle = "The Stone Bridge"
     private let secondTitle = "Harbour Notes"
@@ -1108,7 +1113,8 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertNotNil(ink, "The Feed icon is drawn")
         if let ink {
             XCTAssertLessThanOrEqual(ink.upperBound - ink.lowerBound, 30, "Only an icon, no name under it")
-            XCTAssertEqual((ink.lowerBound + ink.upperBound) / 2, feedTab.midY, accuracy: 4, "The icon is in the middle of the bar")
+            XCTAssertEqual((ink.lowerBound + ink.upperBound) / 2, feedTab.midY + TabBarIconDrop.points, accuracy: 3,
+                           "The icon is a little below the middle of the bar")
         }
         tab(app, "Settings")
         let sepia = app.buttons["Sepia"].firstMatch

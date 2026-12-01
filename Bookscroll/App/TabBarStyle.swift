@@ -23,7 +23,7 @@ struct TabBarIcon: Equatable {
 /// selected tab shows its icon filled, the others outlined. SwiftUI's TabView has no
 /// icon-only style, so this view finds the window's UITabBar and sets its items: no title
 /// (the name stays as the VoiceOver label), the two icons, and each icon moved to the middle
-/// of its button. The move is measured: the app finds where iOS drew the icon and shifts it by
+/// of its button, a little lower (`iconDrop`). The move is measured: the app finds where iOS drew the icon and shifts it by
 /// the difference, so it is centred whatever the iOS version's own layout.
 struct TabBarStyle: UIViewRepresentable {
     let icons: [TabBarIcon]
@@ -49,6 +49,9 @@ final class TabBarStyleView: UIView {
 
     /// About the size and stroke of X's icons.
     static let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
+    /// The icons sit this far below the middle of their buttons, so they are not too close to
+    /// the bar's top edge.
+    static let iconDrop: CGFloat = 4
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -74,7 +77,8 @@ final class TabBarStyleView: UIView {
     }
 
     /// Without a title iOS leaves the icon where it sits above a title, near the top of the
-    /// button. Each icon is moved by the distance between its centre and its button's centre.
+    /// button. Each icon is moved by the distance between its centre and its place: the
+    /// button's centre, `iconDrop` lower.
     private func centreIcons(in tabBar: UITabBar) {
         tabBar.layoutIfNeeded()
         // The buttons are not always direct subviews (iOS 18 puts them in a container), so they
@@ -87,7 +91,7 @@ final class TabBarStyleView: UIView {
             button.layoutIfNeeded()
             guard let imageView = Self.firstImageView(in: button), imageView.bounds.height > 0 else { continue }
             let frame = imageView.convert(imageView.bounds, to: button)
-            let shift = ((button.bounds.midY - frame.midY) * 2).rounded() / 2
+            let shift = ((button.bounds.midY + Self.iconDrop - frame.midY) * 2).rounded() / 2
             guard abs(shift) >= 0.5 else { continue }
             var insets = item.imageInsets
             insets.top += shift
