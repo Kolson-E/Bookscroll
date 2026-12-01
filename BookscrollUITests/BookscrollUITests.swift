@@ -64,10 +64,16 @@ final class BookscrollUITests: XCTestCase {
         }
         guard drawn else { return nil }
         var rows: [Int] = []
+        var profile: [String] = []
         for y in 0..<height {
             let row = y * width * 4
+            if y % Int(max(scale, 1)) == 0 {
+                let brightness = (0..<width).map { max(data[row + $0 * 4], data[row + $0 * 4 + 1], data[row + $0 * 4 + 2]) }
+                profile.append("\(Int((pixels.minY + CGFloat(y)) / scale)):\(brightness.max() ?? 0)/\(brightness.filter { $0 > 128 }.count)")
+            }
             if (0..<width).contains(where: { max(data[row + $0 * 4], data[row + $0 * 4 + 1], data[row + $0 * 4 + 2]) > 128 }) { rows.append(y) }
         }
+        print("DEBUG: rows (y:max/bright) \(profile.joined(separator: " "))")
         guard let first = rows.first, let last = rows.last else { return nil }
         var runs: [String] = []
         var start = first, previous = first
