@@ -92,13 +92,23 @@ final class TabBarStyleView: UIView {
         fullBrightness(in: tabBar, color: color)
         centreIcons(in: tabBar)
         if ProcessInfo.processInfo.arguments.contains("-UITestTabBarDump") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak tabBar] in
-                guard let tabBar, let last = tabBar.items?.last else { return }
-                last.accessibilityValue = Self.dump(tabBar)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak tabBar, weak window] in
+                guard let tabBar, let window else { return }
+                let probe = window.viewWithTag(Self.dumpTag) ?? {
+                    let view = UIView(frame: CGRect(x: 0, y: 120, width: 4, height: 4))
+                    view.tag = Self.dumpTag
+                    view.backgroundColor = UIColor.black.withAlphaComponent(0.02)
+                    view.isAccessibilityElement = true
+                    view.accessibilityIdentifier = "tabBarDump"
+                    window.addSubview(view)
+                    return view
+                }()
+                probe.accessibilityLabel = Self.dump(tabBar)
             }
         }
     }
 
+    private static let dumpTag = 0x7AB0
     /// The tab bar's views, for a UI test that looks into where iOS puts the icons.
     private static func dump(_ tabBar: UITabBar) -> String {
         func fmt(_ r: CGRect) -> String { String(format: "(%.1f,%.1f %.1fx%.1f)", r.minX, r.minY, r.width, r.height) }

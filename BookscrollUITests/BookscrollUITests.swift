@@ -1111,8 +1111,9 @@ final class BookscrollUITests: XCTestCase {
         let app = launch(sampleBooks: true, extra: ["-UITestTabBarDump"])
         XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
         sleep(3)
-        let settings = app.tabBars.buttons["Settings"].firstMatch
-        for line in ((settings.value as? String) ?? "no dump").split(separator: "\n") {
+        let probe = app.descendants(matching: .any).matching(identifier: "tabBarDump").firstMatch
+        print("DEBUG: dump found \(probe.waitForExistence(timeout: 5))")
+        for line in probe.label.split(separator: "\n") {
             print("DEBUG: dump \(line)")
         }
         let feedTab = app.tabBars.buttons["Feed"].firstMatch.frame
