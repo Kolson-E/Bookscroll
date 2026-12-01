@@ -47,8 +47,8 @@ final class TabBarStyleView: UIView {
     var icons: [TabBarIcon] = []
     var color: UIColor = .label
 
-    /// About the size and stroke of X's icons.
-    static let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
+    /// About the stroke of X's icons, about 12 % smaller than iOS's 21 pt.
+    static let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: 18.5, weight: .regular)
     /// The icons sit this far below the middle of their buttons, so they are not too close to
     /// the bar's top edge.
     static let iconDrop: CGFloat = 4

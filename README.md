@@ -507,7 +507,7 @@ As on X, the tab bar is solid in the theme's background (black on Night, white o
 a hairline on top, not iOS's grey blur. Its tabs are icons only, with no names under them (VoiceOver
 still reads the names): Feed (house), Library (books), Shelves (stack), Saved (bookmark) and
 Settings (gear). Every icon is in the text colour; the selected tab's icon is filled, the
-others are outlined. The icons sit 4 pt below the middle of the bar, clear of its top edge
+others are outlined. The icons are 18.5 pt and sit 4 pt below the middle of the bar, clear of its top edge
 (`App/TabBarStyle.swift`).
 
 As on X, the feed's navigation bar and the tab bar move away while you read down and come
