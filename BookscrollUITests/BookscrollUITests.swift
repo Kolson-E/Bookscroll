@@ -823,9 +823,11 @@ final class BookscrollUITests: XCTestCase {
         let app = launch(sampleBooks: true)
         XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
         tab(app, "Library")
-        let select = app.buttons["library.select"].firstMatch
-        XCTAssertTrue(select.waitForExistence(timeout: 5))
-        select.tap()
+        XCTAssertFalse(app.buttons["library.select"].exists, "Select is not a separate toolbar button")
+        // Select is a choice in the + menu.
+        openToolbarMenu(app, "library.import", choice: "Select").tap()
+        XCTAssertTrue(app.buttons["library.doneSelecting"].waitForExistence(timeout: 5), "Select mode shows Done")
+        XCTAssertFalse(app.buttons["library.import"].exists, "The + menu is hidden while selecting")
         let selectAll = app.buttons["library.selectAll"].firstMatch
         XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "Select mode shows its bar")
         let delete = app.buttons["library.deleteSelected"].firstMatch

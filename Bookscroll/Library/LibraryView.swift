@@ -82,26 +82,27 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library.stats")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(isSelecting ? String(localized: "Done") : String(localized: "Select")) {
-                        withAnimation {
-                            isSelecting.toggle()
-                            selection = []
+                    if isSelecting {
+                        Button(String(localized: "Done")) {
+                            withAnimation {
+                                isSelecting = false
+                                selection = []
+                            }
                         }
+                        .fontWeight(.semibold)
+                        .accessibilityHint("Leaves select mode")
+                        .accessibilityIdentifier("library.doneSelecting")
+                    } else {
+                        Button {
+                            isPasting = true
+                        } label: {
+                            Label("Paste Text", systemImage: "doc.on.clipboard")
+                        }
+                        .accessibilityHint("Makes a book from text you paste")
+                        .accessibilityIdentifier("library.paste")
                     }
-                    .disabled(!isSelecting && !trimmedQuery.isEmpty)
-                    .accessibilityHint(isSelecting ? "Leaves select mode" : "Tick several books to delete them together")
-                    .accessibilityIdentifier("library.select")
                 }
                 if !isSelecting {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        isPasting = true
-                    } label: {
-                        Label("Paste Text", systemImage: "doc.on.clipboard")
-                    }
-                    .accessibilityHint("Makes a book from text you paste")
-                    .accessibilityIdentifier("library.paste")
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
@@ -122,11 +123,24 @@ struct LibraryView: View {
                         }
                         .accessibilityHint("Imports a folder's books as one reading plan, in file-number order")
                         .accessibilityIdentifier("library.importReadingPlan")
+                        if trimmedQuery.isEmpty {
+                            Divider()
+                            Button {
+                                withAnimation {
+                                    selection = []
+                                    isSelecting = true
+                                }
+                            } label: {
+                                Label("Select", systemImage: "checkmark.circle")
+                            }
+                            .accessibilityHint("Tick several books to delete them together")
+                            .accessibilityIdentifier("library.select")
+                        }
                     } label: {
                         Label("Import", systemImage: "plus")
                     }
                     .accessibilityLabel("Import books")
-                    .accessibilityHint("Find books on this iPhone, choose files, or import a folder as a reading plan")
+                    .accessibilityHint("Find books on this iPhone, choose files, import a folder as a reading plan, or select books")
                     .accessibilityIdentifier("library.import")
                 }
                 }
