@@ -181,7 +181,7 @@ extension AppModel {
                 // Two files of the folder are the same book: the plan holds it once.
                 notAdded = PlanImportReport.Item(
                     name: file.name,
-                    reason: String(localized: "The same book as \u{201C}\(job.files[other].name)\u{201D}, which is in the plan already.")
+                    reason: String(localized: "Its text is the same as \u{201C}\(job.files[other].name)\u{201D}, which is in the plan already. The whole text was compared, character for character, not only the title.")
                 )
             } else {
                 added = bookID

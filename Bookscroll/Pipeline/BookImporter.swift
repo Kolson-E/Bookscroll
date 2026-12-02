@@ -186,6 +186,10 @@ enum BookWriter {
     }
 
     /// The same title, author and text length means the same book.
+    /// A book is a duplicate only when its text is the same as a book's in the library,
+    /// character for character. Title, author and length are compared first, so the text is
+    /// read only for a book that matches all three. A book whose stored text cannot be read is
+    /// not a duplicate: a second copy is better than a book left out.
     static func rejectDuplicate(parsed: ParsedBook, segmented: SegmentedBook, in context: ModelContext, except: UUID? = nil) throws {
         let title = parsed.title
         let author = parsed.author
@@ -193,9 +197,26 @@ enum BookWriter {
         let descriptor = FetchDescriptor<Book>(predicate: #Predicate {
             $0.title == title && $0.author == author && $0.totalCharacters == total && $0.deletionPending == false
         })
-        if let existing = try context.fetch(descriptor).first(where: { $0.id != except }) {
-            throw BookImportError.duplicate(title, existingID: existing.id)
+        for existing in try context.fetch(descriptor) where existing.id != except {
+            if try hasSameText(existing.id, as: segmented, in: context) {
+                throw BookImportError.duplicate(title, existingID: existing.id)
+            }
         }
+    }
+
+    /// True when the book `id` has the text of `segmented`.
+    static func hasSameText(_ id: UUID, as segmented: SegmentedBook, in context: ModelContext) throws -> Bool {
+        if let stored = BookTextStore.shared.fullText(bookID: id) {
+            return stored == segmented.normalizedText
+        }
+        // A book stored before its text was kept in one file: its paragraph rows hold the text.
+        let style = PostStyle.paragraph.rawValue
+        let rows = try context.fetch(FetchDescriptor<Segment>(
+            predicate: #Predicate { $0.bookID == id && $0.styleRaw == style },
+            sortBy: [SortDescriptor(\.index)]
+        ))
+        guard !rows.isEmpty, rows.count == segmented.paragraphs.count else { return false }
+        return zip(rows, segmented.paragraphs).allSatisfy { $0.text == $1.text }
     }
 
     /// One more than the highest ordinal used by any book or segment. Segment keys carry the

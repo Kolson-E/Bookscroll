@@ -116,6 +116,49 @@ final class StoreTests: XCTestCase {
         XCTAssertNoThrow(try Fixtures.writeBook(title: "Twice", author: "Someone Else", paragraphs: 15, into: ModelContext(container)))
     }
 
+    /// "Confessions, Books 1–8" and "Books 9–13" can have the same title, author and even the
+    /// same length: only the same text makes a duplicate.
+    func testSameTitleAuthorAndLengthWithDifferentTextIsNotADuplicate() throws {
+        let container = try Fixtures.makeContainer()
+        func write(_ texts: [String]) throws -> UUID {
+            let parsed = ParsedBook(
+                title: "Confessions", author: "Augustine", format: .epub,
+                paragraphs: texts.map { ParsedParagraph(text: $0, chapter: "Book") },
+                passagesOnly: false, note: nil
+            )
+            return try BookWriter.write(parsed: parsed, segmented: Segmenter.segment(parsed.paragraphs), into: ModelContext(container))
+        }
+        let first = ["Great art thou, O Lord, and greatly to be praised.", "Book one ends here, friend."]
+        let second = ["The day was now approaching when she would depart.", "Book nine ends here, frend."]
+        XCTAssertEqual(first.map(\.count), second.map(\.count), "The test needs texts of the same length")
+        let one = try write(first)
+        let nine = try write(second)
+        XCTAssertNotEqual(one, nine)
+        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<Book>()), 2, "Both books are kept")
+        // The same text again is a duplicate, and names the book it matches.
+        XCTAssertThrowsError(try write(second)) { error in
+            guard case let .duplicate(_, existingID) = error as? BookImportError else { return XCTFail("Not a duplicate: \(error)") }
+            XCTAssertEqual(existingID, nine)
+        }
+    }
+
+    /// A book stored before its text was kept in one file is compared by its paragraph rows.
+    func testDuplicateCheckReadsParagraphRowsOfOlderBooks() throws {
+        let container = try Fixtures.makeContainer()
+        let parsed = ParsedBook(title: "Rows", author: "Tester", format: .epub,
+                                paragraphs: Fixtures.paragraphs(count: 12),
+                                passagesOnly: false, note: nil)
+        let segmented = Segmenter.segment(parsed.paragraphs)
+        let context = ModelContext(container)
+        let id = try BookWriter.write(parsed: parsed, segmented: segmented, into: context, storesTextOnce: false)
+        XCTAssertNil(BookTextStore.shared.fullText(bookID: id), "The text is only in the rows")
+        XCTAssertTrue(try BookWriter.hasSameText(id, as: segmented, in: context))
+        var changed = parsed.paragraphs
+        changed[0].text = String(changed[0].text.reversed())
+        XCTAssertFalse(try BookWriter.hasSameText(id, as: Segmenter.segment(changed), in: context))
+        XCTAssertThrowsError(try BookWriter.write(parsed: parsed, segmented: segmented, into: ModelContext(container)))
+    }
+
     func testOrdinalsAreNeverReusedWhileSegmentsRemain() throws {
         let container = try Fixtures.makeContainer()
         let context = ModelContext(container)
