@@ -458,8 +458,8 @@ enum RTFDConverter {
             throw BookImportError.unreadable("It is not a valid RTFD document.")
         }
         var book = ConvertedBook(
-            title: (attributes?[NSAttributedString.DocumentAttributeKey.title] as? String).map(TextUtils.singleLine) ?? fallbackTitle,
-            author: (attributes?[NSAttributedString.DocumentAttributeKey.author] as? String).map(TextUtils.singleLine) ?? ""
+            title: (attributes?["NSTitleDocumentAttribute"] as? String).map(TextUtils.singleLine) ?? fallbackTitle,
+            author: (attributes?["NSAuthorDocumentAttribute"] as? String).map(TextUtils.singleLine) ?? ""
         )
         var blocks: [ConvertedBook.Block] = []
         let string = attributed.string as NSString
