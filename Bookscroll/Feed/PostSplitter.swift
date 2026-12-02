@@ -90,29 +90,52 @@ enum PostSplitter {
         return parts
     }
 
-    /// Splits one sentence into runs of `limit` words. Each run ends after the whitespace that
-    /// follows its last word.
+    /// Splits one sentence into runs of `limit` words, counted as `TextUtils.wordCount` counts
+    /// them (two Japanese or Chinese characters make one word). A run ends after the whitespace
+    /// that follows its last word, or before a Japanese character.
     private static func wordRuns(_ text: NSString, in range: Range<Int>, limit: Int) -> [(range: Range<Int>, words: Int)] {
+        func words(_ spaced: Int, _ ideographs: Int) -> Int { spaced + (ideographs + 1) / 2 }
         var runs: [(range: Range<Int>, words: Int)] = []
         var runStart = range.lowerBound
-        var words = 0
+        var spaced = 0
+        var ideographs = 0
         var inWord = false
         var position = range.lowerBound
         while position < range.upperBound {
-            let isSpace = isWhitespace(text.character(at: position))
-            if !isSpace && !inWord {
-                if words == limit {
-                    runs.append((runStart..<position, words))
-                    runStart = position
-                    words = 0
+            var value = UInt32(text.character(at: position))
+            var width = 1
+            if UTF16.isLeadSurrogate(UInt16(value)), position + 1 < range.upperBound {
+                let low = text.character(at: position + 1)
+                if UTF16.isTrailSurrogate(low) {
+                    value = 0x10000 + ((value - 0xD800) << 10) + (UInt32(low) - 0xDC00)
+                    width = 2
                 }
-                words += 1
             }
-            inWord = !isSpace
-            position += 1
+            let scalar = Unicode.Scalar(value)
+            let isSpace = scalar?.properties.isWhitespace ?? false
+            let isIdeograph = scalar.map(TextUtils.isCJK) ?? false
+            if isSpace {
+                inWord = false
+            } else if isIdeograph || !inWord {
+                let next = isIdeograph ? words(spaced, ideographs + 1) : words(spaced + 1, ideographs)
+                if next > limit, spaced + ideographs > 0 {
+                    runs.append((runStart..<position, words(spaced, ideographs)))
+                    runStart = position
+                    spaced = 0
+                    ideographs = 0
+                }
+                if isIdeograph {
+                    ideographs += 1
+                    inWord = false
+                } else {
+                    spaced += 1
+                    inWord = true
+                }
+            }
+            position += width
         }
         if range.upperBound > runStart {
-            runs.append((runStart..<range.upperBound, words))
+            runs.append((runStart..<range.upperBound, words(spaced, ideographs)))
         }
         return runs
     }

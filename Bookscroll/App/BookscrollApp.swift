@@ -121,7 +121,7 @@ struct RootView: View {
         .fileImporter(
             isPresented: $app.isImporterPresented,
             // A folder imports the books inside it.
-            allowedContentTypes: BookFormat.importableTypes + [.folder],
+            allowedContentTypes: BookFormat.acceptedTypes + [.folder],
             allowsMultipleSelection: true
         ) { result in
             app.handleImporterResult(result)
@@ -161,7 +161,9 @@ struct RootView: View {
             actions: { Button("OK", role: .cancel) {} },
             message: { Text(app.errorMessage ?? "") }
         )
-        .onDrop(of: BookFormat.importableTypes, delegate: BookDropDelegate(isTargeted: $isDropTargeted) { providers in
+        // Its own view: two alerts on one view would hide each other.
+        .background { Color.clear.conversionPrompts() }
+        .onDrop(of: BookFormat.acceptedTypes, delegate: BookDropDelegate(isTargeted: $isDropTargeted) { providers in
             Task {
                 let urls = await DroppedFiles.copy(from: providers)
                 if !urls.isEmpty { app.importFiles(urls) }

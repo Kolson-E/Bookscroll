@@ -52,6 +52,10 @@ enum BookFormat: String, CaseIterable, Sendable {
     /// File types offered in the Files picker and declared as document types in Info.plist.
     static let importableTypes: [UTType] = [.epub, .pdf, .plainText, markdownType, .html, .rtf]
 
+    /// Everything Bookscroll imports: the formats it reads, and the ones it converts to EPUB
+    /// first (Kindle, Word, OpenDocument, FictionBook, RTFD).
+    static let acceptedTypes: [UTType] = importableTypes + EPUBConverter.conversionTypes
+
     /// The format a file name suggests, for files whose first bytes do not tell.
     static func fromExtension(_ fileExtension: String) -> BookFormat? {
         switch fileExtension.lowercased() {

@@ -56,12 +56,16 @@ final class FolderSyncTests: XCTestCase {
         try file("Novels/b.txt")
         try file("Novels/Deep/c.MD")
         try file("notes.docx")
+        try file("photo.jpg")
         try file(".hidden.txt")
         try file(".git/config.txt")
         try file(".Remote Book.epub.icloud")
         XCTAssertEqual(names(FolderScan.bookFiles(in: folder)), ["a.epub", "Novels/b.txt", "Novels/Deep/c.MD"])
-        XCTAssertEqual(names(FolderScan.contents(of: folder, includingNotDownloaded: false).others), ["notes.docx"],
-                       "Files in other formats are listed, hidden files are not")
+        let contents = FolderScan.contents(of: folder, includingNotDownloaded: false)
+        XCTAssertEqual(names(contents.others), ["photo.jpg"], "Files in other formats are listed, hidden files are not")
+        XCTAssertEqual(names(contents.convertible.map(\.url)), ["notes.docx"], "A Word file can be converted to EPUB")
+        XCTAssertEqual(names(FolderScan.bookFiles(in: folder, includingConvertible: true)),
+                       ["a.epub", "Novels/b.txt", "Novels/Deep/c.MD", "notes.docx"])
     }
 
     func testICloudPlaceholderNames() {

@@ -160,12 +160,12 @@ struct ReadingPlanFolderImport: ViewModifier {
             }
             .fileImporter(
                 isPresented: $isPicking,
-                allowedContentTypes: [.folder] + BookFormat.importableTypes,
+                allowedContentTypes: [.folder] + BookFormat.acceptedTypes,
                 allowsMultipleSelection: true
             ) { result in
                 switch result {
                 case let .success(urls):
-                    if let id = app.importReadingPlan(urls, name: name) { onCreated(id) }
+                    app.importReadingPlan(urls, name: name, onCreated: onCreated)
                 case let .failure(error):
                     app.planImportNote = error.localizedDescription
                 }

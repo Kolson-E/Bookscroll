@@ -289,11 +289,13 @@ final class ReadingPlanTests: XCTestCase {
         XCTAssertEqual(contents.books.map { FolderScan.relativePath(of: $0.url, in: folder) },
                        ["001 Alpha.txt", "004 Broken.pdf", "005 Harbour.epub", "A/002 Same.txt", "B/002 Same.txt"],
                        "The EPUB folder is one book; its pages are not books of their own")
-        XCTAssertEqual(contents.others.map(\.lastPathComponent), ["003 Republic.mobi"])
+        XCTAssertEqual(contents.others.map(\.lastPathComponent), [])
+        XCTAssertEqual(contents.convertible.map(\.url.lastPathComponent), ["003 Republic.mobi"], "A Kindle file is converted to EPUB")
 
         let app = AppModel(container: try Fixtures.makeContainer(), readingPlans: ReadingPlanStore(defaults: defaults))
         await app.derivedBackfill?.value
-        let planID = try XCTUnwrap(app.importReadingPlan([folder], name: "Plan"))
+        // Converting the Kindle file fails: it is not a real one, and the report says why.
+        let planID = try XCTUnwrap(app.importReadingPlan([folder], name: "Plan", converts: true))
         let deadline = Date().addingTimeInterval(60)
         while app.planImport != nil && Date() < deadline {
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -306,7 +308,8 @@ final class ReadingPlanTests: XCTestCase {
         XCTAssertEqual(report.found - report.notAdded.count, plan.bookIDs.count, "Each file is in the plan or in the report")
         let reasons = Dictionary(uniqueKeysWithValues: report.notAdded.map { ($0.name, $0.reason) })
         XCTAssertEqual(Set(reasons.keys), ["003 Republic.mobi", "004 Broken.pdf", "B/002 Same.txt"])
-        XCTAssertEqual(reasons["003 Republic.mobi"]?.contains("Kindle"), true)
+        XCTAssertEqual(reasons["003 Republic.mobi"]?.contains("Kindle"), true, reasons["003 Republic.mobi"] ?? "")
+        XCTAssertEqual(reasons["003 Republic.mobi"]?.contains("converted to EPUB"), true, reasons["003 Republic.mobi"] ?? "")
         XCTAssertEqual(reasons["004 Broken.pdf"]?.contains("PDF"), true, reasons["004 Broken.pdf"] ?? "")
         XCTAssertEqual(reasons["B/002 Same.txt"]?.contains("A/002 Same.txt"), true, reasons["B/002 Same.txt"] ?? "")
         XCTAssertEqual(app.planImportNote?.contains("3 of 6 files added"), true, app.planImportNote ?? "")
@@ -365,7 +368,7 @@ final class ReadingPlanTests: XCTestCase {
 
         let app = AppModel(container: try Fixtures.makeContainer(), readingPlans: ReadingPlanStore(defaults: defaults))
         await app.derivedBackfill?.value
-        let planID = try XCTUnwrap(app.importReadingPlan([folder], name: "Great Books"))
+        let planID = try XCTUnwrap(app.importReadingPlan([folder], name: "Great Books", converts: false))
         XCTAssertEqual(app.readingPlans.importJobs.count, 1, "The import is saved while it runs")
         try await waitForPlanImports(app, seconds: 300)
 

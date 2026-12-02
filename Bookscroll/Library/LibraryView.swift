@@ -18,6 +18,7 @@ struct LibraryView: View {
     /// Select mode: tick books, then delete them together.
     @State private var isSelecting = false
     @State private var isImportingPlan = false
+    @State private var isConverting = false
     @State private var selection: Set<UUID> = []
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -66,6 +67,7 @@ struct LibraryView: View {
                 }
             }
             .readingPlanFolderImport(isPresented: $isImportingPlan) { _ in app.selectedTab = .shelves }
+            .convertToEPUBSheet(isPresented: $isConverting)
             .navigationTitle("Library")
             .themedNavigationBar()
             .toolbar {
@@ -123,6 +125,13 @@ struct LibraryView: View {
                         }
                         .accessibilityHint("Imports a folder's books as one reading plan, in file-number order")
                         .accessibilityIdentifier("library.importReadingPlan")
+                        Button {
+                            isConverting = true
+                        } label: {
+                            Label("Convert to EPUB\u{2026}", systemImage: "arrow.triangle.2.circlepath.doc.on.clipboard")
+                        }
+                        .accessibilityHint("Converts Kindle, Word and other files to EPUB, to save, share or add")
+                        .accessibilityIdentifier("library.convert")
                         if trimmedQuery.isEmpty {
                             Divider()
                             Button {
@@ -140,7 +149,7 @@ struct LibraryView: View {
                         Label("Import", systemImage: "plus")
                     }
                     .accessibilityLabel("Import books")
-                    .accessibilityHint("Find books on this iPhone, choose files, import a folder as a reading plan, or select books")
+                    .accessibilityHint("Find books on this iPhone, choose files, import a folder as a reading plan, convert files to EPUB, or select books")
                     .accessibilityIdentifier("library.import")
                 }
                 }

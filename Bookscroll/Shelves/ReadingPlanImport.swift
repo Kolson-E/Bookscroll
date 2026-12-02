@@ -14,21 +14,50 @@ extension AppModel {
     /// once and fills in order as the books are imported. Every file the reader can see is
     /// accounted for: it is in the plan, or in the plan's report with the reason. The import
     /// is saved at each step and goes on after Bookscroll closes (`resumePlanImports`).
-    /// Returns the plan's id, or nil when there were no book files.
+    /// Kindle, Word and other files that Bookscroll reads as EPUB are converted when
+    /// `converts` is true; nil asks the reader (or follows the setting) first: the plan is then
+    /// made after the answer, and nil is returned.
+    /// Returns the plan's id (also given to `onCreated`), or nil when there were no book files.
     @discardableResult
-    func importReadingPlan(_ picked: [URL], name: String) -> UUID? {
+    func importReadingPlan(_ picked: [URL], name: String, converts: Bool? = nil, onCreated: ((UUID) -> Void)? = nil) -> UUID? {
         guard !picked.isEmpty else { return nil }
         var accessing: [URL] = []
         for url in picked where url.startAccessingSecurityScopedResource() { accessing.append(url) }
         defer { for url in accessing { url.stopAccessingSecurityScopedResource() } }
 
+        let decided: Bool? = converts ?? {
+            switch ConversionChoice.current() {
+            case .always: return true
+            case .never: return false
+            case .ask: return nil
+            }
+        }()
         // Files that are not books go in the plan's report, with the reason.
         var others: [PlanImportReport.Item] = []
         var folders: [URL] = []
+        var convertible: [URL] = []
+        let notConverted = { (file: URL) -> String in
+            String(localized: "\(EPUBConverter.kind(of: file)?.label ?? file.pathExtension.uppercased()) file, not converted to EPUB, so it was not added. Import the folder again and choose Convert and Import, or set Settings \u{203A} Convert to EPUB to Always Convert.")
+        }
         let steps = ReadingListImport.steps(picked: picked) { url in
-            guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
+            let ext = url.pathExtension.lowercased()
+            guard ext != "rtfd", ext != "epub",
+                  (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+                // A file chosen on its own.
+                if EPUBConverter.needsConversion(url) {
+                    convertible.append(url)
+                    if decided == false { others.append(PlanImportReport.Item(name: url.lastPathComponent, reason: notConverted(url))) }
+                }
+                return nil
+            }
             folders.append(url)
             let contents = FolderScan.contents(of: url, includingNotDownloaded: true)
+            convertible += contents.convertible.map(\.url)
+            if decided == false {
+                for file in contents.convertible {
+                    others.append(PlanImportReport.Item(name: Self.displayPath(of: file.url, picked: url, of: picked.count), reason: notConverted(file.url)))
+                }
+            }
             for file in contents.others {
                 let isFolder = (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
                 others.append(PlanImportReport.Item(
@@ -42,10 +71,20 @@ extension AppModel {
                     reason: String(localized: "This folder could not be read (\(error)). Its files were not looked at.")
                 ))
             }
-            return contents.books.map(\.url)
+            guard decided == true, !contents.convertible.isEmpty else { return contents.books.map(\.url) }
+            return (contents.books + contents.convertible)
+                .sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+                .map(\.url)
         }
 
-        let order = ReadingListImport.planOrder(steps)
+        if decided == nil, !convertible.isEmpty {
+            // Asked first; the plan is made with the answer.
+            confirmConversion(of: convertible) { [weak self] convert in
+                self?.importReadingPlan(picked, name: name, converts: convert, onCreated: onCreated)
+            }
+            return nil
+        }
+        let order = ReadingListImport.planOrder(steps).filter { decided == true || !EPUBConverter.needsConversion($0.file) }
         guard !order.isEmpty else {
             planImportNote = others.isEmpty
                 ? String(localized: "No EPUB, PDF, text, Markdown, HTML or RTF files were found there.")
@@ -81,6 +120,7 @@ extension AppModel {
         readingPlans.saveImportJob(job)
         planImportFolders[job.id] = folders
         runPlanImport(job.id)
+        onCreated?(planID)
         return planID
     }
 

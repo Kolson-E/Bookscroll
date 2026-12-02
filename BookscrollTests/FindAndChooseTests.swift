@@ -43,10 +43,12 @@ final class FindAndChooseTests: XCTestCase {
             in: [(downloads, "Downloads"), (novels, "Novels"), (other, "Other")],
             libraryFileNames: ["middlemarch.pdf"]
         )
-        XCTAssertEqual(found.map(\.relativePath), ["Meditations.epub", "Novels/Emma.epub", "Novels/Middlemarch.pdf", "Walden.txt"])
-        XCTAssertEqual(found.map(\.folderName), ["Downloads", "Downloads", "Downloads", "Other"], "A folder inside another lists its files once")
-        XCTAssertEqual(found.map(\.format), [.epub, .epub, .pdf, .text])
-        XCTAssertEqual(found.map(\.isInLibrary), [false, false, true, false], "Matched by file name, ignoring case")
+        XCTAssertEqual(found.map(\.relativePath), ["Meditations.epub", "Novels/Emma.epub", "Novels/Middlemarch.pdf", "Novels/notes.docx", "Walden.txt"])
+        XCTAssertEqual(found.map(\.folderName), ["Downloads", "Downloads", "Downloads", "Downloads", "Other"], "A folder inside another lists its files once")
+        XCTAssertEqual(found.map(\.format), [.epub, .epub, .pdf, nil, .text])
+        XCTAssertEqual(found.map(\.formatLabel), ["EPUB", "EPUB", "PDF", "DOCX", "TXT"])
+        XCTAssertEqual(found.map(\.needsConversion), [false, false, false, true, false], "A Word file is converted to EPUB when imported")
+        XCTAssertEqual(found.map(\.isInLibrary), [false, false, true, false, false], "Matched by file name, ignoring case")
         let emma = try XCTUnwrap(found.first { $0.title == "Emma" })
         XCTAssertFalse(emma.isDownloaded, "A file still in iCloud is listed, to download on import")
         XCTAssertNil(emma.size)

@@ -11,7 +11,8 @@ struct FoundBookFile: Identifiable, Hashable, Sendable {
     let folderName: String
     /// The path inside the allowed folder, such as "Novels/Book.epub".
     let relativePath: String
-    let format: BookFormat
+    /// Nil for a file Bookscroll reads after converting it to EPUB (Kindle, Word and others).
+    let format: BookFormat?
     /// Nil for a file that is still in iCloud.
     let size: Int64?
     /// False for a file that is still in iCloud: importing it downloads it first.
@@ -20,6 +21,12 @@ struct FoundBookFile: Identifiable, Hashable, Sendable {
     let isInLibrary: Bool
 
     var id: String { url.standardizedFileURL.path }
+
+    /// Imported by converting it to EPUB first.
+    var needsConversion: Bool { format == nil }
+
+    /// "EPUB", "PDF", "MOBI", "DOCX": the format, as the Library shows it, or the extension.
+    var formatLabel: String { format?.label ?? url.pathExtension.uppercased() }
 
     /// The file name without its extension.
     var title: String { (url.lastPathComponent as NSString).deletingPathExtension }
@@ -126,10 +133,10 @@ final class BookFinder {
         for (folder, name) in folders {
             let accessing = folder.startAccessingSecurityScopedResource()
             defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
-            for entry in FolderScan.bookFiles(in: folder, includingNotDownloaded: true) {
+            for entry in FolderScan.bookFiles(in: folder, includingNotDownloaded: true, includingConvertible: true) {
                 let file = entry.url
-                guard seen.insert(key(for: file)).inserted,
-                      let format = BookFormat.fromExtension(file.pathExtension) else { continue }
+                let format = BookFormat.fromExtension(file.pathExtension)
+                guard seen.insert(key(for: file)).inserted, format != nil || EPUBConverter.needsConversion(file) else { continue }
                 let size = entry.isDownloaded
                     ? (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init)
                     : nil
@@ -249,7 +256,7 @@ struct FindBooksView: View {
                 Label("Find the books on this iPhone", systemImage: "doc.text.magnifyingglass")
                     .font(.headline)
                     .foregroundStyle(Theme.primaryText)
-                Text("iOS lets an app see only the folders you allow. Allow a folder once, for example Downloads, iCloud Drive or On My iPhone, and Bookscroll lists every EPUB, PDF and text file in it and in its folders, each time you open Find Books. Nothing is imported until you choose.")
+                Text("iOS lets an app see only the folders you allow. Allow a folder once, for example Downloads, iCloud Drive or On My iPhone, and Bookscroll lists every EPUB, PDF and text file in it and in its folders (and Kindle and Word files, which it converts to EPUB), each time you open Find Books. Nothing is imported until you choose.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -283,7 +290,7 @@ struct FindBooksView: View {
             Section {
                 Group {
                     if query.isEmpty {
-                        Text("No EPUB, PDF, text, Markdown, HTML or RTF files in these folders.")
+                        Text("No EPUB, PDF, text, Markdown, HTML, RTF, Kindle or Word files in these folders.")
                     } else {
                         Text("No file names match \u{201C}\(query)\u{201D}.")
                     }
@@ -412,7 +419,7 @@ private struct FoundFileRow: View {
     let action: () -> Void
 
     private var details: String {
-        var parts = [file.format.label]
+        var parts = [file.needsConversion ? String(localized: "\(file.formatLabel), converts to EPUB") : file.formatLabel]
         if let size = file.size {
             parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
         } else if !file.isDownloaded {

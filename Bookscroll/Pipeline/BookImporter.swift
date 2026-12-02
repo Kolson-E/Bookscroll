@@ -51,10 +51,13 @@ enum BookImporter {
     /// `progress` is called with values from 0 to 1, on the calling thread.
     @discardableResult
     /// `replacing`: the book this file replaces. It does not count as a duplicate.
+    /// `sourceName`: the name of the file the reader chose, when `url` is a copy made from it
+    /// (an EPUB converted from "Republic.mobi" keeps that name).
     static func importBook(
         at url: URL,
         into container: ModelContainer,
         replacing: UUID? = nil,
+        sourceName: String? = nil,
         progress: @escaping (Double) -> Void = { _ in }
     ) throws -> UUID {
         var lastReported = -1.0
@@ -66,7 +69,8 @@ enum BookImporter {
         }
         let parsed = try parse(url: url) { report($0 * 0.7) }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        return try store(parsed, source: (name: url.lastPathComponent, size: size), into: container, replacing: replacing, report: report)
+        let name = sourceName.flatMap { EPUBConverter.needsConversion(URL(fileURLWithPath: $0)) ? $0 : nil } ?? url.lastPathComponent
+        return try store(parsed, source: (name: name, size: size), into: container, replacing: replacing, report: report)
     }
 
     /// Imports pasted text as a book. Returns the new book's id.

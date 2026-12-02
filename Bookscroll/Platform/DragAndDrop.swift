@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 enum DroppedFiles {
     /// The importable type a provider offers, if any (the first that matches).
     /// Text dragged from a post (no file name) is not a file to import.
-    static func bookType(of provider: NSItemProvider, types: [UTType] = BookFormat.importableTypes) -> String? {
+    static func bookType(of provider: NSItemProvider, types: [UTType] = BookFormat.acceptedTypes) -> String? {
         let isFile = provider.suggestedName != nil || provider.registeredTypeIdentifiers.contains(UTType.fileURL.identifier)
         guard isFile else { return nil }
         return provider.registeredTypeIdentifiers.first { identifier in
@@ -92,7 +92,7 @@ struct BookDropDelegate: DropDelegate {
     let onFiles: ([NSItemProvider]) -> Void
 
     private func bookProviders(_ info: DropInfo) -> [NSItemProvider] {
-        info.itemProviders(for: BookFormat.importableTypes).filter { DroppedFiles.bookType(of: $0) != nil }
+        info.itemProviders(for: BookFormat.acceptedTypes).filter { DroppedFiles.bookType(of: $0) != nil }
     }
 
     func validateDrop(info: DropInfo) -> Bool {

@@ -145,7 +145,8 @@ final class ImportManager {
                         let name = stripsNumber ? ReadingListImport.withoutOrderNumber(url.lastPathComponent) : nil
                         let staged = try FileStaging.stage(url, scope: scope, as: name)
                         defer { FileStaging.cleanUp(staged) }
-                        return .success(try BookImporter.importBook(at: staged, into: container, progress: progress))
+                        let book = try FileStaging.convertedIfNeeded(staged)
+                        return .success(try BookImporter.importBook(at: book, into: container, sourceName: url.lastPathComponent, progress: progress))
                     } catch {
                         return .failure(error)
                     }
@@ -161,7 +162,8 @@ final class ImportManager {
                         }
                         let staged = try FileStaging.stage(url)
                         defer { FileStaging.cleanUp(staged) }
-                        let newID = try BookImporter.importBook(at: staged, into: container, replacing: oldID) { progress($0 * 0.95) }
+                        let book = try FileStaging.convertedIfNeeded(staged)
+                        let newID = try BookImporter.importBook(at: book, into: container, replacing: oldID, sourceName: url.lastPathComponent) { progress($0 * 0.95) }
                         try ReadingStateIO.apply(state, to: newID, in: ModelContext(container), options: .details, photoFolder: coverFolder)
                         return newID
                     }
@@ -236,7 +238,8 @@ enum FileStaging {
             var copyError: Error?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinationError) { readableURL in
                 do {
-                    if (try? readableURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    let isFolder = (try? readableURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                    if isFolder, readableURL.pathExtension.lowercased() != "rtfd" {
                         // An EPUB saved as a folder becomes the one file an EPUB is.
                         try Self.zipEPUBFolder(readableURL, to: destination)
                     } else {
@@ -254,6 +257,20 @@ enum FileStaging {
     }
 
     static let stagingPrefix = "Import-"
+
+    /// A staged Kindle, Word, ODT, FB2 or RTFD file converted to EPUB (next to it, in its
+    /// staging folder); any other file as it is.
+    static func convertedIfNeeded(_ staged: URL) throws -> URL {
+        guard EPUBConverter.needsConversion(staged) else { return staged }
+        do {
+            return try EPUBConverter.convert(staged, into: staged.deletingLastPathComponent().appendingPathComponent("EPUB", isDirectory: true))
+        } catch let error as BookImportError {
+            if case let .unreadable(detail) = error {
+                throw BookImportError.unreadable("It could not be converted to EPUB: \(detail)")
+            }
+            throw BookImportError.unreadable("It could not be converted to EPUB: \(error.errorDescription ?? error.localizedDescription)")
+        }
+    }
 
     /// How long a file still in iCloud may take to download before its import gives up, so
     /// one file that does not arrive does not hold up the files after it.

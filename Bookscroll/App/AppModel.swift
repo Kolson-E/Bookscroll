@@ -240,6 +240,9 @@ final class AppModel {
     /// so the list keeps its scroll position.
     private(set) var libraryListVersion = 0
     var errorMessage: String?
+    /// Imports waiting for the reader to say whether to convert their files to EPUB; the
+    /// first is shown.
+    var conversionPrompts: [ConversionPrompt] = []
     /// Books being imported into a reading plan (Reading Plan from Folder); nil when none.
     var planImport: PlanImportProgress?
     /// What the last reading plan import could not do, shown in the Shelves tab.
@@ -325,8 +328,15 @@ final class AppModel {
             self?.bookWasReplaced(old, by: new)
         }
         // Synced files import quietly: their progress shows in the Library if it is open.
-        self.folderSync.enqueue = { [weak importer = self.importer] urls, folder in
-            importer?.enqueue(urls, scope: folder, skipsDuplicates: true)
+        // Kindle and Word files in the folder are converted to EPUB if the reader says so.
+        self.folderSync.enqueue = { [weak self] urls, folder in
+            guard let self else { return }
+            let convertible = urls.filter(EPUBConverter.needsConversion)
+            let books = urls.filter { !EPUBConverter.needsConversion($0) }
+            self.importer.enqueue(books, scope: folder, skipsDuplicates: true)
+            self.confirmConversion(of: convertible) { [weak self] convert in
+                if convert { self?.importer.enqueue(convertible, scope: folder, skipsDuplicates: true) }
+            }
         }
         // Finish deletions that were cut short when the app last stopped.
         let pending = BookDeleter.pendingBookIDs(in: container.mainContext)
@@ -508,7 +518,14 @@ final class AppModel {
             byFolder[file.folder, default: []].append(file.url)
         }
         for folder in order {
-            importer.enqueue(byFolder[folder] ?? [], scope: folder, skipsDuplicates: true)
+            importer.enqueue((byFolder[folder] ?? []).filter { !EPUBConverter.needsConversion($0) }, scope: folder, skipsDuplicates: true)
+        }
+        let convertible = files.filter(\.needsConversion)
+        confirmConversion(of: convertible.map(\.url)) { [weak self] convert in
+            guard convert, let self else { return }
+            for folder in order {
+                self.importer.enqueue(convertible.filter { $0.folder == folder }.map(\.url), scope: folder, skipsDuplicates: true)
+            }
         }
     }
 
@@ -564,30 +581,57 @@ final class AppModel {
         selectedTab = .library
         var files: [URL] = []
         var skipped: [String] = []
+        /// Kindle, Word and other files to convert to EPUB: the folder each was found in (nil
+        /// for a file chosen on its own).
+        var convertible: [(url: URL, scope: URL?)] = []
         for url in urls {
             let accessing = url.startAccessingSecurityScopedResource()
             let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                && url.pathExtension.lowercased() != "rtfd" && url.pathExtension.lowercased() != "epub"
             let contents = isFolder ? FolderScan.contents(of: url, includingNotDownloaded: false) : nil
             if accessing { url.stopAccessingSecurityScopedResource() }
             guard let contents else {
-                files.append(url)
+                if EPUBConverter.needsConversion(url) {
+                    convertible.append((url, nil))
+                } else {
+                    files.append(url)
+                }
                 continue
             }
             let found = contents.books.map(\.url)
+            convertible += contents.convertible.map { ($0.url, url) }
             skipped += contents.others.map { FolderScan.relativePath(of: $0, in: url) }
             skipped += contents.unreadable.map { FolderScan.relativePath(of: $0.url, in: url) + "/" }
-            if found.isEmpty {
-                errorMessage = "The folder \u{201C}\(url.lastPathComponent)\u{201D} has no EPUB, PDF, text, Markdown, HTML or RTF files."
+            if found.isEmpty && contents.convertible.isEmpty {
+                errorMessage = "The folder \u{201C}\(url.lastPathComponent)\u{201D} has no EPUB, PDF, text, Markdown, HTML, RTF, Kindle or Word files."
             }
             importer.enqueue(found, scope: url, skipsDuplicates: true)
         }
         if !skipped.isEmpty {
             let names = skipped.prefix(8).joined(separator: ", ")
             let more = skipped.count > 8 ? " and \(skipped.count - 8) more" : ""
-            let note = "\(skipped.count) files were skipped: Bookscroll reads EPUB, PDF, text, Markdown, HTML and RTF, and these are other formats (or folders that could not be read): \(names)\(more). Convert Kindle files to EPUB, and Word files to PDF or RTF, then add them."
+            let note = "\(skipped.count) files were skipped: Bookscroll reads EPUB, PDF, text, Markdown, HTML and RTF, and converts Kindle, Word, OpenDocument, FictionBook and RTFD files to EPUB; these are other formats (or folders that could not be read): \(names)\(more)."
             errorMessage = errorMessage.map { $0 + "\n\n" + note } ?? note
         }
         importer.enqueue(files)
+        confirmConversion(of: convertible.map(\.url)) { [weak self] convert in
+            guard let self else { return }
+            guard convert else {
+                // "Open in" copies of files that are not imported are removed.
+                for item in convertible where item.scope == nil { FileStaging.removeIfInboxCopy(item.url) }
+                return
+            }
+            var scopes: [URL?] = []
+            for item in convertible where !scopes.contains(item.scope) { scopes.append(item.scope) }
+            for scope in scopes {
+                let group = convertible.filter { $0.scope == scope }.map(\.url)
+                if let scope {
+                    self.importer.enqueue(group, scope: scope, skipsDuplicates: true)
+                } else {
+                    self.importer.enqueue(group)
+                }
+            }
+        }
     }
 
     @ObservationIgnored private var lastLibraryChange = Date.distantPast

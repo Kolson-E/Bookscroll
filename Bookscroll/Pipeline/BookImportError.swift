@@ -13,7 +13,7 @@ enum BookImportError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat:
-            return "Bookscroll imports EPUB, PDF, plain text, Markdown, HTML and RTF files. This file is none of these."
+            return "Bookscroll imports EPUB, PDF, plain text, Markdown, HTML and RTF files, and converts Kindle (MOBI, AZW3), Word (DOCX), OpenDocument (ODT), FictionBook (FB2) and RTFD files to EPUB. This file is none of these."
         case let .unreadable(detail):
             return "The file could not be read. \(detail)"
         case .drmProtected:

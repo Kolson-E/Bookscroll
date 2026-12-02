@@ -206,6 +206,8 @@ the Books library. Import DRM-free files instead:
 | A folder | In the Files picker, pick a folder: every book file in it and its subfolders is queued. Books already in the library are skipped without an error. |
 | Synced folder | Settings › **Synced folder** › **Choose Folder…**. Each new book file in that folder (and its subfolders) is imported when the app opens or comes back to the front, or on **Sync Now**. A file is imported once, by its path. Removing a file does not delete the book; a deleted book is not imported again. iCloud files that are not downloaded yet are asked to download and come in on the next sync. |
 | Paste Text | Library toolbar → **Paste Text**. |
+| Kindle, Word and other formats | Import a MOBI, AZW, AZW3, PRC or PDB (Kindle without DRM), DOCX, ODT, FB2/FBZ or RTFD file any of the ways above. A pop-up asks **Convert and Import**, **Always Convert** or **Don’t Import**; Bookscroll converts the file to EPUB and imports the EPUB. Your file stays as it is. Settings › **EPUB Conversion** › **Kindle and Word files** sets Ask Each Time (default), Always Convert or Never Convert. |
+| Convert to EPUB (manual) | Library tab → **+** → **Convert to EPUB…**, or Settings › **EPUB Conversion** › **Convert Files to EPUB…**. Pick files of the formats above, or RTF, HTML, Markdown, text or PDF. Each converts in the background with its status; then **Save to Files**, **Share** or **Add to Library** (one file, or all). Converted copies left unused are removed after a day. |
 
 Bookscroll registers EPUB (`org.idpf.epub-container`), PDF (`com.adobe.pdf`), plain text
 (`public.plain-text`), Markdown (`net.daringfireball.markdown`, declared as an imported type),
@@ -218,14 +220,15 @@ for extra time to finish. Failed files show a clear reason:
 
 | Problem | Message |
 |---|---|
-| Not a supported format | "Bookscroll imports EPUB, PDF, plain text, Markdown, HTML and RTF files. This file is none of these." |
+| Not a supported format | The supported and convertible formats are named. |
+| Kindle book with DRM | "It could not be converted to EPUB: It is protected by DRM …" |
 | Binary data in a `.txt`, `.md` or `.html` file | "The file could not be read. It does not contain text." |
 | Empty text file or paste | "No readable text was found in this book." |
 | Damaged archive, missing `container.xml` or OPF, missing file | "The file could not be read. …" |
 | Apple FairPlay (`sinf.xml`), Adobe (`rights.xml`) or encrypted content in `encryption.xml` | "This book is DRM-protected. …" |
 | PDF that needs a password | "This PDF is password-protected or encrypted. …" |
 | PDF with no text layer (scan) | "This PDF has no text layer. …" |
-| Same title, author and text as a book in the library | "“Title” is already in your library." |
+| Same text as a book in the library (the whole text is compared, character for character; the same title alone is not enough) | "“Title” is already in your library." |
 
 Font obfuscation in `encryption.xml` is not DRM and is accepted.
 
@@ -233,7 +236,7 @@ Font obfuscation in `encryption.xml` is not DRM and is accepted.
 
 | Format | Paragraphs | Chapters | Title and author |
 |---|---|---|---|
-| Plain text (`.txt`) | Blank lines separate paragraphs; the lines inside one are joined (hard-wrapped files). Without blank lines, one paragraph per line. UTF-8, UTF-16 with BOM, else Windows-1252. | A line on its own: Chapter, Part, Book, Prologue, Epilogue and similar words alone or with a number ("Chapter 2: The Flood", "Part Two", "Book I"), a number, or a Roman numeral. "Part of me knew." stays a paragraph. | File name. A Project Gutenberg file: its `Title:` and `Author:` lines; the licence before `*** START OF` and after `*** END OF` is removed. |
+| Plain text (`.txt`) | Blank lines separate paragraphs; the lines inside one are joined (hard-wrapped files). Without blank lines, one paragraph per line. UTF-8, UTF-16 (with or without BOM), the encoding an HTML/XML file declares, Japanese Shift_JIS, EUC-JP and ISO-2022-JP, else Windows-1252 (Spanish and other Western text). Japanese lines join without a space. | A line on its own: Chapter, Part, Book, Prologue, Epilogue and similar words alone or with a number ("Chapter 2: The Flood", "Part Two", "Book I"), the Spanish words (Capítulo, Parte, Libro, Prólogo, Epílogo and others, with numbers in words), Japanese headings (第一章, 第2部, 序章, あとがき, プロローグ and others), a number, or a Roman numeral. "Part of me knew." stays a paragraph. | File name. A Project Gutenberg file: its `Title:` and `Author:` lines; the licence before `*** START OF` and after `*** END OF` is removed. |
 | Markdown (`.md`, `.markdown`) | As plain text; list items and code blocks are paragraphs; emphasis, links, images and quotes lose their markup. | `#` to `###` headings. | Front matter `title:` and `author:`; else a first `#` heading before any text is the title. |
 | HTML (`.html`, `.htm`) | The same block rules as EPUB chapters. | `h1` to `h3`. | `<title>` and `<meta name="author">`. |
 | RTF (`.rtf`, or any file that starts with `{\rtf`) | One per paragraph of the document. | As plain text. | File name. |
@@ -493,8 +496,9 @@ order.
   ("003 2001 A Space Odyssey.txt" becomes "2001 A Space Odyssey"). An EPUB saved as a folder
   (as macOS and Apple Books keep some) is one book. **Every file is accounted for**: each file
   in the folder is either in the plan or in its **"n of N files not added"** list (at the top
-  of the plan), with the reason: a format Bookscroll does not read (Kindle MOBI/AZW, Word,
-  comics, audio, images and so on, with what to convert it to), a file that could not be
+  of the plan), with the reason: a format Bookscroll does not read (comics, audio,
+  images, .doc and so on, with what to convert it to), a Kindle, Word or other convertible file
+  you chose not to convert, a file that could not be
   imported (with the error), or the same book as another file of the folder (the plan holds
   it once). The list is kept with the plan until you tap **Clear**. The import is saved at
   each file: if Bookscroll closes (or iOS stops it in the background) before the import ends,

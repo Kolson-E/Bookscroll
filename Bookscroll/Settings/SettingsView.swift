@@ -6,6 +6,8 @@ struct SettingsView: View {
     @State private var storageTotal = ""
     @AppStorage("postStyle") private var styleRaw = PostStyle.paragraph.rawValue
     @State private var openChoice: SettingChoice?
+    @AppStorage(ConversionChoice.key) private var conversionRaw = ConversionChoice.ask.rawValue
+    @State private var isConverting = false
 
     /// The settings that open a list of choices.
     enum SettingChoice: String, Identifiable, Hashable {
@@ -16,6 +18,7 @@ struct SettingsView: View {
         case storage
         case folderSync
         case backup
+        case conversion
 
         var id: Self { self }
     }
@@ -85,6 +88,23 @@ struct SettingsView: View {
                 .listRowBackground(Theme.secondaryBackground)
 
                 Section {
+                    ChoiceRow(title: "Kindle and Word files", value: ConversionChoice(rawValue: conversionRaw)?.title ?? "") { openChoice = .conversion }
+                        .accessibilityIdentifier("settings.conversion")
+                    Button {
+                        isConverting = true
+                    } label: {
+                        Text("Convert Files to EPUB\u{2026}")
+                    }
+                    .accessibilityIdentifier("settings.convert")
+                } header: {
+                    SectionHeader("EPUB Conversion")
+                } footer: {
+                    Text("Bookscroll reads Kindle (MOBI, AZW, AZW3), Word (DOCX), OpenDocument (ODT), FictionBook (FB2) and RTFD files by converting them to EPUB when you import them. Kindle and Word files sets whether it asks first. Convert Files to EPUB converts any of these, and RTF, HTML, Markdown, text and PDF files, and lets you save, share or add the EPUBs. Your files stay as they are. Kindle books with DRM cannot be converted.")
+                        .foregroundStyle(Theme.secondaryText)
+                }
+                .listRowBackground(Theme.secondaryBackground)
+
+                Section {
                     Toggle("Reading on the Lock Screen", isOn: $settings.liveActivity)
                         .tint(Theme.switchTint)
                         .accessibilityIdentifier("settings.liveActivity")
@@ -119,6 +139,7 @@ struct SettingsView: View {
             .navigationDestination(item: $openChoice) { choice in
                 choiceList(choice)
             }
+            .convertToEPUBSheet(isPresented: $isConverting)
             .task(id: app.libraryVersion) {
                 storageTotal = StorageReport.format(await app.storageReport().total)
             }
@@ -150,6 +171,13 @@ struct SettingsView: View {
             FolderSyncView()
         case .backup:
             BackupView()
+        case .conversion:
+            ChoiceList(
+                title: "Kindle and Word files",
+                selection: $conversionRaw,
+                choices: ConversionChoice.allCases.map(\.rawValue),
+                footer: "When you import Kindle, Word, OpenDocument, FictionBook or RTFD files. Ask Each Time shows a pop-up. Always Convert converts them to EPUB and imports the EPUBs. Never Convert leaves them out."
+            ) { ConversionChoice(rawValue: $0)?.title ?? $0 }
         }
     }
 

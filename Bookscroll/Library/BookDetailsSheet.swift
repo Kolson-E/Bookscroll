@@ -64,7 +64,7 @@ struct BookDetailsSheet: View {
             }
         }
         .tint(Theme.accent)
-        .fileImporter(isPresented: $isPickingReplacement, allowedContentTypes: BookFormat.importableTypes) { result in
+        .fileImporter(isPresented: $isPickingReplacement, allowedContentTypes: BookFormat.acceptedTypes) { result in
             guard case let .success(url) = result, save() else { return }
             app.replaceFile(of: bookID, with: url)
         }

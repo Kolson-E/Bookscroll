@@ -6,16 +6,20 @@ enum FolderScan {
     /// Supported book files in `folder` and its subfolders, in path order. Hidden files and
     /// package contents are skipped. An iCloud file that is not downloaded yet is asked to
     /// download and is left for the next scan.
-    static func bookFiles(in folder: URL) -> [URL] {
-        bookFiles(in: folder, includingNotDownloaded: false).map(\.url)
+    static func bookFiles(in folder: URL, includingConvertible: Bool = false) -> [URL] {
+        bookFiles(in: folder, includingNotDownloaded: false, includingConvertible: includingConvertible).map(\.url)
     }
 
     /// Supported book files in `folder` and its subfolders, in path order. With
     /// `includingNotDownloaded`, a file still in iCloud is listed too (at the path it will
     /// have), with `isDownloaded` false; a coordinated read downloads it. Either way it is
     /// asked to start downloading.
-    static func bookFiles(in folder: URL, includingNotDownloaded: Bool) -> [(url: URL, isDownloaded: Bool)] {
-        contents(of: folder, includingNotDownloaded: includingNotDownloaded).books
+    /// `includingConvertible`: also files Bookscroll reads after converting them to EPUB
+    /// (Kindle, Word and others), in path order with the books.
+    static func bookFiles(in folder: URL, includingNotDownloaded: Bool, includingConvertible: Bool = false) -> [(url: URL, isDownloaded: Bool)] {
+        let contents = contents(of: folder, includingNotDownloaded: includingNotDownloaded)
+        guard includingConvertible, !contents.convertible.isEmpty else { return contents.books }
+        return (contents.books + contents.convertible).sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
     }
 
     /// What a folder scan finds.
@@ -26,6 +30,9 @@ enum FolderScan {
         /// The other files the reader can see in the folder (not hidden): files in formats
         /// Bookscroll does not read, in path order.
         var others: [URL]
+        /// Files Bookscroll reads after converting them to EPUB (Kindle, Word, ODT, FB2,
+        /// RTFD), in path order.
+        var convertible: [(url: URL, isDownloaded: Bool)] = []
         /// Folders the scan could not open, with the error: their files were not looked at.
         var unreadable: [(url: URL, error: String)] = []
     }
@@ -50,6 +57,7 @@ enum FolderScan {
         ) else { return Contents(books: [], others: []) }
         var books: [(url: URL, isDownloaded: Bool)] = []
         var others: [URL] = []
+        var convertible: [(url: URL, isDownloaded: Bool)] = []
         for case let url as URL in enumerator {
             let name = url.lastPathComponent
             if let placeholder = iCloudPlaceholderTarget(name) {
@@ -58,6 +66,9 @@ enum FolderScan {
                 if BookFormat.fromExtension((placeholder as NSString).pathExtension) != nil {
                     try? FileManager.default.startDownloadingUbiquitousItem(at: target)
                     if includingNotDownloaded { books.append((target, false)) }
+                } else if EPUBConverter.needsConversion(target) {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: target)
+                    if includingNotDownloaded { convertible.append((target, false)) }
                 } else if !placeholder.hasPrefix(".") {
                     others.append(target)
                 }
@@ -73,8 +84,12 @@ enum FolderScan {
                     // An EPUB saved as a folder: its pages are not books of their own.
                     enumerator.skipDescendants()
                     books.append((url, true))
+                } else if url.pathExtension.lowercased() == "rtfd" {
+                    // Rich text with pictures, saved as a folder: converted to EPUB.
+                    enumerator.skipDescendants()
+                    convertible.append((url, true))
                 } else if values?.isPackage == true {
-                    // A document saved as a folder ("Notes.rtfd", "Essay.pages").
+                    // A document saved as a folder ("Essay.pages").
                     others.append(url)
                 }
                 continue
@@ -82,6 +97,8 @@ enum FolderScan {
             guard values?.isRegularFile == true else { continue }
             if BookFormat.fromExtension(url.pathExtension) != nil {
                 books.append((url, true))
+            } else if EPUBConverter.needsConversion(url) {
+                convertible.append((url, true))
             } else {
                 others.append(url)
             }
@@ -90,6 +107,7 @@ enum FolderScan {
         return Contents(
             books: books.sorted { inPathOrder($0.url, $1.url) },
             others: others.sorted(by: inPathOrder),
+            convertible: convertible.sorted { inPathOrder($0.url, $1.url) },
             unreadable: log.errors
         )
     }
@@ -197,7 +215,7 @@ final class FolderSync {
         }
         errorMessage = nil
         var new: [URL] = []
-        for file in FolderScan.bookFiles(in: folder) {
+        for file in FolderScan.bookFiles(in: folder, includingConvertible: true) {
             let key = FolderScan.relativePath(of: file, in: folder)
             if seen.insert(key).inserted { new.append(file) }
         }
@@ -224,7 +242,7 @@ final class FolderSync {
                 defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
                 guard (try? folder.checkResourceIsReachable()) == true else { return nil }
                 var files: [String: URL] = [:]
-                for file in FolderScan.bookFiles(in: folder) {
+                for file in FolderScan.bookFiles(in: folder, includingConvertible: true) {
                     files[FolderScan.relativePath(of: file, in: folder)] = file
                 }
                 return files

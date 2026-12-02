@@ -819,6 +819,26 @@ final class BookscrollUITests: XCTestCase {
         XCTAssertTrue(books.matching(NSPredicate(format: "label BEGINSWITH %@", firstTitle)).firstMatch.exists)
     }
 
+    func testConvertToEPUBOpensFromTheImportMenuAndSettings() {
+        let app = launch(sampleBooks: true)
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        tab(app, "Library")
+        openToolbarMenu(app, "library.import", choice: "Convert to EPUB\u{2026}").tap()
+        XCTAssertTrue(app.buttons["convert.choose"].waitForExistence(timeout: 5), "The converter opens from + in the Library")
+        screenshot("41-convert-to-epub")
+        app.buttons["convert.done"].tap()
+        XCTAssertTrue(app.buttons["library.import"].waitForExistence(timeout: 5))
+
+        tab(app, "Settings")
+        let row = app.buttons["settings.convert"]
+        var swipes = 0
+        while !row.isHittable && swipes < 8 { app.swipeUp(); swipes += 1 }
+        XCTAssertTrue(app.buttons["settings.conversion"].exists, "Settings has the conversion choice")
+        row.tap()
+        XCTAssertTrue(app.buttons["convert.choose"].waitForExistence(timeout: 5), "The converter opens from Settings")
+        app.buttons["convert.done"].tap()
+    }
+
     func testSelectBooksAndDeleteThemTogether() {
         let app = launch(sampleBooks: true)
         XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))

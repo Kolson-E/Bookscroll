@@ -20,13 +20,16 @@ enum TextDecoding {
             // UTF-16 without a byte order mark has a zero in every other byte of its ASCII
             // characters; other data with zero bytes is not text.
             if let encoding = utf16WithoutMark(head) { return utf16(data, encoding, isPrefix: isPrefix) }
-            // Japanese UTF-16 has few zero bytes (only its ASCII has them): it counts when it
-            // decodes to text without control characters.
+            // Japanese UTF-16 has few zero bytes (only its ASCII has them): it counts when the
+            // whole file has an even length and decodes to text without control characters.
+            guard isPrefix || data.count % 2 == 0 else { return nil }
             for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
                 if let text = utf16(data, encoding, isPrefix: isPrefix), looksLikeText(text) { return text }
             }
             return nil
         }
+        // ISO-2022-JP is 7-bit, so it is also valid UTF-8: its escape sequences decide first.
+        if let text = iso2022JP(data, isPrefix: isPrefix) { return text }
         if let declared = declaredEncoding(head), declared != .utf8,
            let text = String(data: data, encoding: declared) ?? (isPrefix ? trimmed(data, declared) : nil) {
             return text
@@ -90,11 +93,7 @@ enum TextDecoding {
     /// a candidate counts only when its non-ASCII characters are Japanese and some are kana:
     /// Japanese prose is about half hiragana.
     static func japanese(_ data: Data, isPrefix: Bool) -> String? {
-        let escape = Data([0x1B, 0x24])
-        if data.range(of: escape) != nil,
-           let text = String(data: data, encoding: .iso2022JP) ?? (isPrefix ? trimmed(data, .iso2022JP) : nil) {
-            return text
-        }
+        if let text = iso2022JP(data, isPrefix: isPrefix) { return text }
         var best: (text: String, score: Int)?
         for encoding in [String.Encoding.shiftJIS, .japaneseEUC] {
             guard let text = String(data: data, encoding: encoding) ?? (isPrefix ? trimmed(data, encoding) : nil) else { continue }
@@ -110,6 +109,13 @@ enum TextDecoding {
             if japanese > best?.score ?? -1 { best = (text, japanese) }
         }
         return best?.text
+    }
+
+    /// ISO-2022-JP: 7-bit text that switches to Japanese with "ESC $ B" or "ESC $ @".
+    static func iso2022JP(_ data: Data, isPrefix: Bool) -> String? {
+        guard data.range(of: Data([0x1B, 0x24, 0x42])) != nil || data.range(of: Data([0x1B, 0x24, 0x40])) != nil,
+              !data.contains(where: { $0 >= 0x80 }) else { return nil }
+        return String(data: data, encoding: .iso2022JP) ?? (isPrefix ? trimmed(data, .iso2022JP) : nil)
     }
 
     // MARK: Declared encodings
@@ -135,6 +141,22 @@ enum TextDecoding {
 
     /// The encoding for an IANA name such as "Shift_JIS", "EUC-JP", "ISO-8859-1" or "UTF-8".
     static func encoding(ianaName: String) -> String.Encoding? {
+        // Foundation's own constants first: Core Foundation maps "Shift_JIS" to an encoding
+        // that is not `.shiftJIS`.
+        switch ianaName.lowercased().replacingOccurrences(of: "-", with: "_") {
+        case "utf_8", "utf8": return .utf8
+        case "shift_jis", "sjis", "x_sjis", "ms_kanji", "csshiftjis": return .shiftJIS
+        case "windows_31j", "cp932", "ms932": return .shiftJIS
+        case "euc_jp", "eucjp", "x_euc_jp", "cseucpkdfmtjapanese": return .japaneseEUC
+        case "iso_2022_jp", "csiso2022jp": return .iso2022JP
+        case "iso_8859_1", "latin1", "l1", "iso8859_1": return .isoLatin1
+        case "windows_1252", "cp1252": return .windowsCP1252
+        case "utf_16", "utf16": return .utf16
+        case "utf_16le": return .utf16LittleEndian
+        case "utf_16be": return .utf16BigEndian
+        case "us_ascii", "ascii": return .ascii
+        default: break
+        }
         let cfEncoding = CFStringConvertIANACharSetNameToEncoding(ianaName as CFString)
         guard cfEncoding != kCFStringEncodingInvalidId else { return nil }
         return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cfEncoding))

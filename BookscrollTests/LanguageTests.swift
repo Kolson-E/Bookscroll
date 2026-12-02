@@ -101,8 +101,9 @@ final class LanguageTests: XCTestCase {
     // MARK: Text
 
     func testHardWrappedJapaneseLinesJoinWithoutSpaces() {
-        let parsed = TextBookParser.parsePlain("吾輩は猫で\nある。名前は\nまだ無い。\n\nThe cat\nspoke.", title: nil, author: nil, fallbackTitle: "猫", format: .text)
-        XCTAssertEqual(parsed.paragraphs.map(\.text), ["吾輩は猫である。名前はまだ無い。", "The cat spoke."])
+        // Paragraphs split on blank lines once there are three of them.
+        let parsed = TextBookParser.parsePlain("吾輩は猫で\nある。名前は\nまだ無い。\n\nThe cat\nspoke.\n\n終わり。", title: nil, author: nil, fallbackTitle: "猫", format: .text)
+        XCTAssertEqual(parsed.paragraphs.map(\.text), ["吾輩は猫である。名前はまだ無い。", "The cat spoke.", "終わり。"])
         XCTAssertEqual(PDFParagraphDetector.joinLines(["吾輩は猫で", "ある。"]), "吾輩は猫である。")
         XCTAssertEqual(PDFParagraphDetector.joinLines(["猫は", "Tama と言う。"]), "猫は Tama と言う。")
         XCTAssertTrue(PDFParagraphDetector.endsWithTerminalPunctuation("名前はまだ無い。"))
@@ -154,7 +155,9 @@ final class LanguageTests: XCTestCase {
           <spine><itemref idref="c1"/></spine>
         </package>
         """
-        let chapter = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>\(text)</p><p>\(text)</p></body></html>"
+        // Six paragraphs: a document under 40 words is taken as a cover or contents page.
+        let paragraphs = String(repeating: "<p>\(text)</p>", count: 6)
+        let chapter = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body>\(paragraphs)</body></html>"
         let url = folder.appendingPathComponent(UUID().uuidString + ".epub")
         try ZipWriter.write(entries: [
             ("mimetype", Data("application/epub+zip".utf8)),

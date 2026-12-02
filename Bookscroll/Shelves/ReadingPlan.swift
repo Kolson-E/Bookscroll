@@ -72,16 +72,18 @@ struct PlanImportReport: Codable, Equatable, Sendable {
         let ext = (fileName as NSString).pathExtension.lowercased()
         switch ext {
         case "mobi", "azw", "azw3", "azw4", "kfx", "prc", "kf8":
-            return String(localized: "Kindle file. Bookscroll cannot read Kindle files: convert it to EPUB (Calibre does this) and add the EPUB.")
+            return String(localized: "Kindle file. Bookscroll converts MOBI, AZW and AZW3 files without DRM to EPUB; KFX and AZW4 files, and books with DRM, cannot be converted.")
         case "doc", "docx", "odt", "pages", "wpd":
-            return String(localized: "Word processor document. Export it as PDF, RTF or text, then add that file.")
+            return String(localized: "Word processor document. Bookscroll converts .docx and .odt files to EPUB; save a .doc or .pages file as .docx, or export it as PDF, then add that file.")
         case "rtfd":
-            return String(localized: "RTF with attachments (RTFD). Save it as plain RTF or PDF, then add that file.")
+            return String(localized: "RTF with attachments (RTFD). Bookscroll converts it to EPUB.")
         case "djvu", "djv":
             return String(localized: "DjVu file. Convert it to PDF, then add the PDF.")
         case "cbz", "cbr", "cb7", "cbt":
             return String(localized: "Comic book archive. Bookscroll reads text, not comic pages.")
-        case "fb2", "lit", "lrf", "pdb", "ibooks", "kepub":
+        case "fb2", "fbz", "pdb":
+            return String(localized: "\(ext.uppercased()) e-book. Bookscroll converts it to EPUB.")
+        case "lit", "lrf", "ibooks", "kepub":
             return String(localized: "\(ext.uppercased()) e-book. Convert it to EPUB (Calibre does this) and add the EPUB.")
         case "mp3", "m4a", "m4b", "aac", "wav", "flac", "ogg", "opus":
             return String(localized: "Audio file. Bookscroll reads text, not audiobooks.")

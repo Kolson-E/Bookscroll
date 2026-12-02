@@ -17,7 +17,13 @@ final class ImportTests: XCTestCase {
             "org.idpf.epub-container", "com.adobe.pdf", "public.plain-text",
             "net.daringfireball.markdown", "public.html", "public.rtf",
         ]
-        XCTAssertEqual(contentTypes, expected)
+        let converted: Set<String> = [
+            "com.amazon.mobi-ebook", "com.amazon.azw3-ebook", "com.amazon.azw-ebook", "com.palm.pdb-ebook",
+            "org.openxmlformats.wordprocessingml.document", "org.oasis-open.opendocument.text",
+            "org.gribuser.fictionbook", "org.gribuser.fictionbook-zip", "com.apple.rtfd", "com.apple.flat-rtfd",
+        ]
+        XCTAssertEqual(contentTypes, expected.union(converted), "Kindle, Word and other files open in Bookscroll too, to be converted to EPUB")
+        XCTAssertEqual(Set(BookFormat.acceptedTypes.map(\.identifier)), expected.union(converted))
         for type in types {
             XCTAssertEqual(type["LSHandlerRank"] as? String, "Alternate", "Bookscroll must not take over these files from other apps")
         }
