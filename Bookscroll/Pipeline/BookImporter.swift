@@ -38,7 +38,7 @@ enum BookImporter {
         case .pdf: throw BookImportError.unreadable("It is not a valid PDF.")
         case .rtf: throw BookImportError.unreadable("It is not a valid RTF document.")
         case let format?:
-            guard TextBookParser.decode(head) != nil || head.isEmpty else {
+            guard TextBookParser.decode(head, isPrefix: true) != nil || head.isEmpty else {
                 throw BookImportError.unreadable("It does not contain text.")
             }
             return format
@@ -210,7 +210,7 @@ enum BookWriter {
             return stored == segmented.normalizedText
         }
         // A book stored before its text was kept in one file: its paragraph rows hold the text.
-        let style = PostStyle.paragraph.rawValue
+        let style = PostStyle.paragraph.storageValue
         let rows = try context.fetch(FetchDescriptor<Segment>(
             predicate: #Predicate { $0.bookID == id && $0.styleRaw == style },
             sortBy: [SortDescriptor(\.index)]

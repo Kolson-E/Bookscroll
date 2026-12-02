@@ -14,8 +14,18 @@ final class EPUBArchive {
             throw BookImportError.unreadable("It is not a valid EPUB (ZIP) archive.")
         }
         for entry in archive where entry.type == .file {
-            entries[entry.path] = entry
-            lowercasedEntries[entry.path.lowercased()] = entry
+            // A ZIP file name without the UTF-8 flag is read as the old DOS encoding, but most
+            // EPUB makers write UTF-8 names all the same ("capítulo1.xhtml", "第一章.xhtml"):
+            // both readings are kept. Names are matched in composed form, as a Mac may write
+            // "í" as "i" and an accent.
+            var names = [entry.path]
+            let utf8Name = entry.path(using: .utf8)
+            if !utf8Name.isEmpty, utf8Name != entry.path { names.append(utf8Name) }
+            for name in names {
+                let key = Self.key(name)
+                if entries[key] == nil { entries[key] = entry }
+                if lowercasedEntries[key.lowercased()] == nil { lowercasedEntries[key.lowercased()] = entry }
+            }
         }
         if entries.isEmpty {
             throw BookImportError.unreadable("The EPUB archive is empty.")
@@ -45,22 +55,18 @@ final class EPUBArchive {
     }
 
     private func entry(for path: String) -> Entry? {
-        entries[path] ?? lowercasedEntries[path.lowercased()]
+        let key = Self.key(path)
+        return entries[key] ?? lowercasedEntries[key.lowercased()]
     }
 
-    /// Decodes XML/XHTML bytes. Handles UTF-8 and UTF-16 byte order marks, falls back to Latin-1.
+    private static func key(_ path: String) -> String {
+        path.precomposedStringWithCanonicalMapping
+    }
+
+    /// Decodes XML/XHTML bytes: byte order marks, the encoding the file declares (older
+    /// Japanese books use Shift_JIS), UTF-8, Japanese encodings, else Latin-1.
     static func decodeText(_ data: Data) -> String? {
-        if data.starts(with: [0xEF, 0xBB, 0xBF]) {
-            return String(decoding: data.dropFirst(3), as: UTF8.self)
-        }
-        if data.starts(with: [0xFF, 0xFE]) {
-            return String(data: data, encoding: .utf16LittleEndian).map { $0.replacingOccurrences(of: "\u{FEFF}", with: "") }
-        }
-        if data.starts(with: [0xFE, 0xFF]) {
-            return String(data: data, encoding: .utf16BigEndian).map { $0.replacingOccurrences(of: "\u{FEFF}", with: "") }
-        }
-        if let text = String(data: data, encoding: .utf8) { return text }
-        return String(data: data, encoding: .isoLatin1)
+        TextDecoding.decode(data, fallback: .isoLatin1)
     }
 }
 

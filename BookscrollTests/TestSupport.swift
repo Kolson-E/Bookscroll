@@ -138,7 +138,8 @@ func assertTiles(_ segments: [SegmentDraft], text: String, file: StaticString = 
 /// Writes an uncompressed (stored) ZIP archive. Independent of the ZIP library the app uses,
 /// so the EPUB fixture also checks that the reader handles a third-party archive.
 enum ZipWriter {
-    static func write(entries: [(path: String, data: Data)], to url: URL) throws {
+    /// `utf8Flag`: false writes the names as UTF-8 without saying so, as many EPUB makers do.
+    static func write(entries: [(path: String, data: Data)], to url: URL, utf8Flag: Bool = true) throws {
         var archive = Data()
         var central = Data()
         for entry in entries {
@@ -149,7 +150,7 @@ enum ZipWriter {
 
             archive.appendUInt32(0x0403_4B50)
             archive.appendUInt16(20)          // version needed
-            archive.appendUInt16(0x0800)      // UTF-8 names
+            archive.appendUInt16(utf8Flag ? 0x0800 : 0) // UTF-8 names
             archive.appendUInt16(0)           // stored
             archive.appendUInt16(0)           // time
             archive.appendUInt16(0x21)        // date: 1980-01-01
@@ -164,7 +165,7 @@ enum ZipWriter {
             central.appendUInt32(0x0201_4B50)
             central.appendUInt16(20)          // version made by
             central.appendUInt16(20)          // version needed
-            central.appendUInt16(0x0800)
+            central.appendUInt16(utf8Flag ? 0x0800 : 0)
             central.appendUInt16(0)
             central.appendUInt16(0)
             central.appendUInt16(0x21)

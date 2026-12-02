@@ -39,17 +39,23 @@ final class SearchIndex: @unchecked Sendable {
     /// The index file. A contentless index has its own file name, so an older index file is
     /// never opened with the new layout; the older file is deleted (`removeOlderFiles`).
     static var defaultURL: URL {
-        URL.applicationSupportDirectory.appendingPathComponent(supportsContentless ? "SearchWords.sqlite" : legacyFileName)
+        URL.applicationSupportDirectory.appendingPathComponent(supportsContentless ? contentlessFileName : legacyFileName)
     }
 
-    private static let legacyFileName = "Search.sqlite"
+    /// Version 2 indexes Japanese and Chinese character by character: a new file name makes
+    /// the index rebuild from the library once.
+    private static let contentlessFileName = "SearchWords2.sqlite"
+    private static let legacyFileName = "Search2.sqlite"
 
-    /// Deletes the index file of the layout that held the text, once the contentless index is
-    /// in use. It is rebuilt from the library, so nothing is lost.
+    /// Deletes index files of older versions, and of the layout that held the text once the
+    /// contentless index is in use. The index is rebuilt from the library, so nothing is lost.
     static func removeOlderFiles(in folder: URL = .applicationSupportDirectory) {
-        guard supportsContentless else { return }
-        for suffix in ["", "-wal", "-shm"] {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(legacyFileName + suffix))
+        var names = ["Search.sqlite", "SearchWords.sqlite"]
+        if supportsContentless { names.append(legacyFileName) }
+        for name in names {
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name + suffix))
+            }
         }
     }
 
@@ -132,7 +138,7 @@ final class SearchIndex: @unchecked Sendable {
                 for paragraph in paragraphs where paragraph.style == .paragraph {
                     sqlite3_reset(statement)
                     let key = SegmentKey.make(ordinal: ordinal, style: .paragraph, value: paragraph.index)
-                    bind(statement, [.int64(key), .text(paragraph.text)])
+                    bind(statement, [.int64(key), .text(SearchText.indexable(paragraph.text))])
                     guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
                 }
                 if last {
@@ -147,7 +153,7 @@ final class SearchIndex: @unchecked Sendable {
                 defer { sqlite3_finalize(statement) }
                 for paragraph in paragraphs where paragraph.style == .paragraph {
                     sqlite3_reset(statement)
-                    bind(statement, [.text(book), .int(paragraph.index), .text(paragraph.text)])
+                    bind(statement, [.text(book), .int(paragraph.index), .text(SearchText.indexable(paragraph.text))])
                     guard sqlite3_step(statement) == SQLITE_DONE else { throw lastError() }
                 }
                 if last {
@@ -245,13 +251,34 @@ final class SearchIndex: @unchecked Sendable {
     // MARK: Searching
 
     /// Turns what the user typed into a safe match expression: words only, lowercased (so
-    /// AND, OR, NOT and NEAR are never operators), the last word as a prefix.
+    /// AND, OR, NOT and NEAR are never operators), the last word as a prefix. Japanese and
+    /// Chinese characters are indexed one by one, so a run of them is a phrase: its
+    /// characters next to each other ("東京" finds 東京, not 東 and 京 apart).
     static func matchExpression(for query: String) -> String? {
-        let words = query.lowercased()
+        let tokens = SearchText.indexable(query.lowercased())
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
-        guard !words.isEmpty else { return nil }
-        return words.dropLast().joined(separator: " ") + (words.count > 1 ? " " : "") + words[words.count - 1] + "*"
+        var parts: [String] = []
+        var run: [String] = []
+        var lastIsWord = false
+        func flushRun() {
+            guard !run.isEmpty else { return }
+            parts.append("\"" + run.joined(separator: " ") + "\"")
+            run = []
+        }
+        for token in tokens {
+            if SearchText.isCharacterToken(token) {
+                run.append(token)
+                lastIsWord = false
+            } else {
+                flushRun()
+                parts.append(token)
+                lastIsWord = true
+            }
+        }
+        flushRun()
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: " ") + (lastIsWord ? "*" : "")
     }
 
     /// Paragraphs that contain every word of `query` (the last word may be the start of a
@@ -283,7 +310,7 @@ final class SearchIndex: @unchecked Sendable {
                   let id = UUID(uuidString: String(cString: bookText)) else { continue }
             let index = Int(sqlite3_column_int64(statement, 1))
             let text = sqlite3_column_text(statement, 2).map { String(cString: $0) } ?? ""
-            hits.append(Hit(bookID: id, index: index, snippet: text))
+            hits.append(Hit(bookID: id, index: index, snippet: SearchText.unspaced(text)))
         }
         return hits
     }
@@ -397,4 +424,53 @@ final class SearchIndex: @unchecked Sendable {
 
 enum SearchIndexError: Error, Equatable {
     case sqlite(String)
+}
+
+/// Japanese and Chinese have no spaces between words, so the index holds their text one
+/// character per word.
+enum SearchText {
+    /// The text as the index reads it: a space on each side of every Japanese or Chinese
+    /// character.
+    static func indexable(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: TextUtils.isCJK) else { return text }
+        var output = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            if TextUtils.isCJK(scalar) {
+                output.append(" ")
+                output.append(scalar)
+                output.append(" ")
+            } else {
+                output.append(scalar)
+            }
+        }
+        return String(output)
+    }
+
+    /// One Japanese or Chinese character.
+    static func isCharacterToken(_ token: String) -> Bool {
+        let scalars = token.unicodeScalars
+        return scalars.count == 1 && scalars.first.map(TextUtils.isCJK) == true
+    }
+
+    /// Removes the spaces `indexable` put around Japanese and Chinese characters (in a snippet
+    /// of the index's text).
+    static func unspaced(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: TextUtils.isCJK) else { return text }
+        let scalars = Array(text.unicodeScalars)
+        var output = String.UnicodeScalarView()
+        for (offset, scalar) in scalars.enumerated() {
+            if scalar == " " {
+                let before = scalars[..<offset].last { $0 != " " && !SearchText.isMark($0) }
+                let after = scalars[(offset + 1)...].first { $0 != " " && !SearchText.isMark($0) }
+                if before.map(TextUtils.isCJK) == true || after.map(TextUtils.isCJK) == true { continue }
+            }
+            output.append(scalar)
+        }
+        return String(output)
+    }
+
+    /// The marks the snippet puts around a matched word.
+    private static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+        scalar == SearchIndex.markStart.unicodeScalars.first || scalar == SearchIndex.markEnd.unicodeScalars.first
+    }
 }

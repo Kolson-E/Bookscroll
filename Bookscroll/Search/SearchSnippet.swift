@@ -1,7 +1,8 @@
 import Foundation
 
 /// The line shown under a search result, made from the paragraph's own text (a contentless
-/// index holds no text). It matches words the way the index does: by letters and digits,
+/// index holds no text). It matches words the way the index does: by letters and digits
+/// (each Japanese or Chinese character on its own),
 /// ignoring case and accents, the last word of the query as the start of a word. The line is
 /// up to `maximumWords` words around the best cluster of matches, with "…" where text is left
 /// out, and every matched word wrapped in `SearchIndex.markStart` / `markEnd`.
@@ -64,7 +65,7 @@ enum SearchSnippet {
 
     /// The query's words, folded, in order (as `SearchIndex.matchExpression` reads them).
     static func queryTerms(_ query: String) -> [String] {
-        query.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        SearchText.indexable(query).components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
             .map(fold)
     }
@@ -77,7 +78,14 @@ enum SearchSnippet {
         while index < text.endIndex {
             let character = text[index]
             let isWordCharacter = character.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) }
-            if isWordCharacter {
+            if character.unicodeScalars.first.map(TextUtils.isCJK) == true {
+                // A Japanese or Chinese character is a word of its own, as in the index.
+                if let first = start {
+                    ranges.append(first..<index)
+                    start = nil
+                }
+                ranges.append(index..<text.index(after: index))
+            } else if isWordCharacter {
                 if start == nil { start = index }
             } else if let first = start {
                 ranges.append(first..<index)

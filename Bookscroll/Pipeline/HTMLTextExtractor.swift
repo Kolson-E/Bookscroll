@@ -41,7 +41,8 @@ enum HTMLTextExtractor {
         "summary", "hr",
     ])
 
-    static let skippedElements: Set<String> = ["head", "script", "style", "noscript", "template"]
+    /// `rt` and `rp` are ruby readings (furigana above kanji): the kanji are the text.
+    static let skippedElements: Set<String> = ["head", "script", "style", "noscript", "template", "rt", "rp"]
 
     static func blocks(from html: String, images: Bool = false) -> [HTMLBlock] {
         var builder = BlockBuilder()
@@ -61,6 +62,9 @@ enum HTMLTextExtractor {
                 case let .end(name):
                     if let index = skipStack.lastIndex(of: name) {
                         skipStack.removeSubrange(index...)
+                    } else if name == "ruby" {
+                        // A reading left open in sloppy HTML ends with its ruby.
+                        skipStack.removeAll { $0 == "rt" || $0 == "rp" }
                     }
                 case .text:
                     break
@@ -159,13 +163,20 @@ private struct BlockBuilder {
             case "\u{00AD}":
                 continue
             default:
-                if pendingSpace, let last = buffer.last, last != "\n" {
+                // No space between Japanese or Chinese characters: a line break in the
+                // source between two of them is not a word break.
+                if pendingSpace, let last = buffer.last, last != "\n",
+                   !(Self.isSpaceless(last) && Self.isSpaceless(scalar)) {
                     buffer.append(" ")
                 }
                 pendingSpace = false
                 buffer.append(scalar)
             }
         }
+    }
+
+    private static func isSpaceless(_ scalar: Unicode.Scalar) -> Bool {
+        TextUtils.isCJK(scalar) || TextUtils.isCJKPunctuation(scalar)
     }
 
     mutating func lineBreak() {

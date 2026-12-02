@@ -59,17 +59,10 @@ enum TextBookParser {
 
     // MARK: Decoding
 
-    /// UTF-8 (with or without a byte order mark), UTF-16 with a byte order mark, else
-    /// Windows-1252. Nil for data that looks binary.
-    static func decode(_ data: Data) -> String? {
-        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
-            return String(data: data, encoding: .utf16)
-        }
-        if data.prefix(4096).contains(0) { return nil }
-        var bytes = data
-        if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
-        if let text = String(data: bytes, encoding: .utf8) { return text }
-        return String(data: bytes, encoding: .windowsCP1252)
+    /// See `TextDecoding`: UTF-8, UTF-16, a declared encoding, Japanese encodings, else
+    /// Windows-1252. Nil for data that looks binary. `isPrefix`: the start of a longer file.
+    static func decode(_ data: Data, isPrefix: Bool = false) -> String? {
+        TextDecoding.decode(data, isPrefix: isPrefix)
     }
 
     // MARK: Plain text
@@ -92,7 +85,7 @@ enum TextBookParser {
         var paragraphs: [ParsedParagraph] = []
         var chapter = ""
         for block in blocks {
-            let joined = TextUtils.singleLine(block.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " "))
+            let joined = TextUtils.singleLine(TextUtils.joinWrappedLines(block))
             guard !joined.isEmpty, TextUtils.hasLetterOrDigit(joined) else { continue }
             if block.count == 1, isChapterHeading(joined) {
                 chapter = joined
@@ -134,6 +127,17 @@ enum TextBookParser {
         "chapter", "part", "book", "volume", "section", "act", "scene", "canto", "letter",
         "prologue", "epilogue", "preface", "foreword", "introduction", "afterword", "interlude",
         "kapitel", "teil", "chapitre", "partie", "cap\u{00ED}tulo", "capitolo",
+        // Spanish.
+        "capitulo", "libro", "parte", "tomo", "volumen", "secci\u{00F3}n", "seccion",
+        "pr\u{00F3}logo", "prologo", "ep\u{00ED}logo", "epilogo", "prefacio", "introducci\u{00F3}n",
+        "introduccion", "acto", "escena", "carta", "ap\u{00E9}ndice", "apendice", "pre\u{00E1}mbulo",
+    ]
+
+    /// Japanese headings without a number.
+    private static let japaneseHeadings: Set<String> = [
+        "\u{5E8F}", "\u{5E8F}\u{7AE0}", "\u{7D42}\u{7AE0}", "\u{5E8F}\u{6587}", "\u{5E8F}\u{8AD6}",
+        "\u{306F}\u{3058}\u{3081}\u{306B}", "\u{307E}\u{3048}\u{304C}\u{304D}", "\u{3042}\u{3068}\u{304C}\u{304D}",
+        "\u{30D7}\u{30ED}\u{30ED}\u{30FC}\u{30B0}", "\u{30A8}\u{30D4}\u{30ED}\u{30FC}\u{30B0}",
     ]
 
     /// Words that can follow a heading word: "Part Two", "Book the First".
@@ -143,6 +147,12 @@ enum TextBookParser {
         "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty",
         "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
         "tenth", "last", "final", "the",
+        // Spanish.
+        "uno", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
+        "once", "doce", "trece", "catorce", "quince", "primero", "primera", "primer", "segundo",
+        "segunda", "tercero", "tercera", "tercer", "cuarto", "cuarta", "quinto", "quinta", "sexto",
+        "sexta", "s\u{00E9}ptimo", "s\u{00E9}ptima", "octavo", "octava", "noveno", "novena",
+        "d\u{00E9}cimo", "d\u{00E9}cima", "\u{00FA}ltimo", "\u{00FA}ltima",
     ]
 
     /// A heading word alone ("Prologue", "Epilogue."), a heading word with a number
@@ -150,12 +160,15 @@ enum TextBookParser {
     /// heading word ("CHAPTER THE FIRST"), a number ("12") or a Roman numeral ("XII.").
     /// "Part of me knew." is a sentence, not a heading.
     static func isChapterHeading(_ line: String) -> Bool {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        let trimmed = line.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping
         guard !trimmed.isEmpty, trimmed.count <= maximumHeadingLength else { return false }
         // A sentence is not a heading.
-        if let last = trimmed.last, ",;".contains(last) { return false }
+        if let last = trimmed.last, ",;\u{3001}\u{3002}\u{FF0C}".contains(last) { return false }
+        // Japanese: 第一章, 第2部, 第三巻 (with or without a title after it), 序章, あとがき.
+        if trimmed.range(of: japaneseNumberedHeading, options: .regularExpression) != nil { return true }
+        if japaneseHeadings.contains(trimmed) { return true }
         let punctuation = CharacterSet(charactersIn: ".:-\u{2013}\u{2014}")
-        let words = trimmed.split(separator: " ").map { String($0) }
+        let words = trimmed.split(whereSeparator: { $0.isWhitespace }).map { String($0) }
         if words.count <= 10, let first = words.first {
             let firstBare = first.lowercased().trimmingCharacters(in: punctuation)
             if headingWords.contains(firstBare) {
@@ -171,8 +184,16 @@ enum TextBookParser {
         return isNumber(bare) || isRomanNumeral(bare)
     }
 
+    /// 第 + a number (Arabic, full-width or kanji) + 章 (chapter), 部 (part), 巻 (volume), 話,
+    /// 節, 編, 幕, 回 or 篇, then a title or nothing.
+    private static let japaneseNumberedHeading =
+        "^\u{7B2C}\\s*[0-9\u{FF10}-\u{FF19}\u{3007}\u{96F6}\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}\u{5341}\u{767E}\u{5343}]+\\s*[\u{7AE0}\u{90E8}\u{5DFB}\u{8A71}\u{7BC0}\u{7DE8}\u{5E55}\u{56DE}\u{7BC7}]"
+
     private static func isNumber(_ text: String) -> Bool {
-        !text.isEmpty && text.count <= 6 && text.allSatisfy { $0.isASCII && $0.isNumber }
+        !text.isEmpty && text.count <= 6 && text.allSatisfy { character in
+            (character.isASCII && character.isNumber)
+                || character.unicodeScalars.first.map { (0xFF10...0xFF19).contains($0.value) } == true
+        }
     }
 
     /// "I", "IV", "XII": a valid Roman numeral in capitals, up to 3999.
@@ -236,7 +257,7 @@ enum TextBookParser {
         var sawText = false
 
         func flush() {
-            let text = TextUtils.singleLine(block.joined(separator: " "))
+            let text = TextUtils.singleLine(TextUtils.joinWrappedLines(block))
             block = []
             guard !text.isEmpty, TextUtils.hasLetterOrDigit(text) else { return }
             paragraphs.append(ParsedParagraph(text: text, chapter: chapter))

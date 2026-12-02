@@ -248,6 +248,9 @@ enum PDFParagraphDetector {
                 }
             } else if last == "\u{2014}" {
                 output += line
+            } else if TextUtils.isSpaceless(last), let first = line.first, TextUtils.isSpaceless(first) {
+                // Japanese and Chinese have no spaces between words.
+                output += line
             } else {
                 output += " " + line
             }
@@ -275,10 +278,11 @@ enum PDFParagraphDetector {
     }
 
     static func endsWithTerminalPunctuation(_ text: String) -> Bool {
-        let closers: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}", ")", "]", "\u{00BB}"]
+        let closers: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}", ")", "]", "\u{00BB}", "\u{300D}", "\u{300F}", "\u{FF09}"]
         var trimmed = Substring(text.trimmingCharacters(in: .whitespaces))
         while let last = trimmed.last, closers.contains(last) { trimmed = trimmed.dropLast() }
         guard let last = trimmed.last else { return false }
-        return last == "." || last == "!" || last == "?" || last == "\u{2026}"
+        // Also the Japanese and Chinese full stop, exclamation and question marks (。！？．).
+        return ".!?\u{2026}\u{3002}\u{FF01}\u{FF1F}\u{FF0E}".contains(last)
     }
 }
