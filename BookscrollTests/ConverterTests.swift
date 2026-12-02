@@ -22,11 +22,16 @@ final class ConverterTests: XCTestCase {
         Array(repeating: "The \(word) walked along the river and thought about the long road home.", count: 5).joined(separator: " ")
     }
 
-    /// A real 4×4 picture: the EPUB importer reads each picture's size.
-    private static let png: Data = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).pngData { context in
-        UIColor.orange.setFill()
-        context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
-    }
+    /// A real 200×150 picture: the EPUB importer reads each picture's size and leaves out
+    /// small decorations.
+    private static let png: Data = {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 200, height: 150), format: format).pngData { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 200, height: 150))
+        }
+    }()
 
     /// Converts `url`, then imports the EPUB as Bookscroll imports any EPUB.
     private func convertAndRead(_ url: URL) throws -> ParsedBook {

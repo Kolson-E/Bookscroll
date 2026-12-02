@@ -65,7 +65,7 @@ final class FolderSyncTests: XCTestCase {
         XCTAssertEqual(names(contents.others), ["photo.jpg"], "Files in other formats are listed, hidden files are not")
         XCTAssertEqual(names(contents.convertible.map(\.url)), ["notes.docx"], "A Word file can be converted to EPUB")
         XCTAssertEqual(names(FolderScan.bookFiles(in: folder, includingConvertible: true)),
-                       ["a.epub", "Novels/b.txt", "Novels/Deep/c.MD", "notes.docx"])
+                       ["a.epub", "notes.docx", "Novels/b.txt", "Novels/Deep/c.MD"])
     }
 
     func testICloudPlaceholderNames() {
@@ -181,6 +181,6 @@ final class FolderSyncTests: XCTestCase {
         let empty = folder.appendingPathComponent("Empty", isDirectory: true)
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
         app.importFiles([empty])
-        XCTAssertEqual(app.errorMessage, "The folder \u{201C}Empty\u{201D} has no EPUB, PDF, text, Markdown, HTML or RTF files.")
+        XCTAssertEqual(app.errorMessage, "The folder \u{201C}Empty\u{201D} has no EPUB, PDF, text, Markdown, HTML, RTF, Kindle or Word files.")
     }
 }

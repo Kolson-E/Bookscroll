@@ -120,7 +120,9 @@ final class ImportTests: XCTestCase {
         }
         XCTAssertEqual(failures.count, 3)
         guard failures.count == 3 else { return }
-        XCTAssertEqual(failures[0], "notes.docx: " + BookImportError.unsupportedFormat.errorDescription!)
+        // A ".docx" file is converted to EPUB; one that is not a Word file says why it failed.
+        XCTAssertTrue(failures[0].hasPrefix("notes.docx: "), failures[0])
+        XCTAssertTrue(failures[0].contains("could not be converted to EPUB: It is not a valid Word file"), failures[0])
         XCTAssertTrue(failures[1].hasPrefix("gone.pdf: The file could not be read."), failures[1])
         XCTAssertEqual(failures[2], "harbour.epub: \u{201C}The Harbour Tales\u{201D} is already in your library.")
         XCTAssertFalse(manager.isBusy)
