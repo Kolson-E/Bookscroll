@@ -459,7 +459,9 @@ its posts follow in the same timeline, so the list can go on from book to book. 
 past a book's last post (in any mode) marks it finished; you can also mark books finished or
 not finished in the Library or the reading list. Sets can be renamed, moved up or down,
 changed or deleted; books can be reordered or taken out. A book is in one set only. The
-reading list is in backups (`Shelves/ReadingList.swift`, `ReadingListView.swift`).
+reading list is in backups (`Shelves/ReadingList.swift`, `ReadingListView.swift`). Choosing
+Reading list in the feed menu while the feed shows it already opens the list itself, and so
+does the button at the end of the feed when every set is finished.
 
 **Select Sets** (reading list › ⋯): tick sets, or **Select All** / **Deselect All**, then
 **Delete (n)** deletes them together.
@@ -544,7 +546,11 @@ full-screen picture, another tab): the bars come back just before. The tab bar i
 refuse touches: parts of it that iOS 26 rebuilds while it refuses them (after a full-screen
 picture, a sheet, a change of light or dark mode) went on refusing them, and the tabs stopped
 working until the app was quit. While it is away, a clear view over it gives the touches there
-to the feed instead. With VoiceOver on they stay in place (`ScrollChrome.swift`).
+to the feed instead. The navigation bar is never set to refuse touches either (its title and
+buttons are rebuilt while the feed scrolls); while it is away it is not drawn, and UIKit gives
+no touches to a view it does not draw. With "Scroll up to read on" the feed is drawn upside
+down, so the finger's movement is turned round before the bars follow it. With VoiceOver on
+they stay in place (`ScrollChrome.swift`).
 
 ### Positions are offsets, not post indices
 
@@ -659,6 +665,19 @@ The search screen comes in a later phase; this part is the engine.
   its text each time it appears.
 - **Measured ahead, in the background.** When the feed loads new posts, their line counts are
   computed off the main thread, so a row that comes on screen finds the answer ready.
+- **A row has its full height in its first layout.** It starts with the text width of the row
+  before it. A row that found its width only after it appeared got its "Show more" line one
+  frame later; at the bottom of the screen nobody sees that, but scrolling up the row comes in
+  at the top and pushed the whole feed down. A post opened with "Show more" stays open when you
+  scroll away and back, for the same reason.
+- **A post that scrolls by builds nothing again.** Only a small part of the feed reads the
+  scroll position (`FeedPlace` in `Feed/FeedView.swift`). The list, the title, the menus and the
+  rows are built again only when something they show changes (`FeedRow` is `Equatable`; the
+  title follows `FeedViewModel.topBookID`).
+- **Earlier posts are ready before you reach them.** In One book mode and reading plans, 60
+  earlier posts at a time go above the list when the first post is less than 40 posts away and
+  the feed stands still, not in the middle of a flick, and the 120 before them are read in the
+  background.
 - **Nothing the feed scrolls to is read on the main thread.** `Feed/SegmentPrefetcher.swift`
   keeps the next posts in memory. They are read in the background, in model contexts of their
   own, with their text already taken out of the compressed book text, so the feed takes its
@@ -701,6 +720,11 @@ The search screen comes in a later phase; this part is the engine.
   more than one and a half intervals after the one before). The UI tests print the count and
   fail when more than half of the ease frames, plus 4, came late; a CI simulator is slower than
   a phone, so the limit is generous.
+- **Jumps are checked in CI.** With `-UITestFeedProbe` (debug builds, `App/FeedProbe.swift`) the
+  app compares where every post on screen is from frame to frame: in a plain scroll all of them
+  move by the same amount, so a frame in which they do not is a post that changed its height
+  under the reader. A UI test flicks on and back through 400 paragraphs in Mix, One book and
+  "Scroll up to read on".
 - **Lag is checked in CI.** `SegmentQuery.mainThreadReads` counts every library read made on
   the main thread. `MainThreadWorkTests.swift` fails when scrolling Mix (60 books), a shelf or
   One book, opening the Saved tab, searching, or paging the reader reads on the main thread.
@@ -846,6 +870,9 @@ library:
   after the Home Screen, and the tabs work after it, with and without bar hiding. Drags and
   flicks past the top come to rest with the bars shown.
 - Make a reading list with two sets and read it in the feed.
+- Open the reading list from the feed again and again (feed menu and Shelves tab, right after
+  a scroll), with 201 books in it.
+- Flick on and back through a book of long posts: no post changes its height on screen.
 - Open a reading plan in the Shelves tab, read it in the feed (its first book in plan order),
   then select all and delete it; the feed goes back to Mix.
 - With "Scroll up to read on", the feed starts at the bottom and swiping down reads on.

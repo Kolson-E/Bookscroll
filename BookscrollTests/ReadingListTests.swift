@@ -204,6 +204,35 @@ final class ReadingListTests: XCTestCase {
         XCTAssertNil(relaunched.readingList.set(containing: second))
     }
 
+    /// The list with 500 books opens at once: the library is read once, not once for each book.
+    func testALongReadingListIsWorkedOutOnce() throws {
+        let container = try Fixtures.makeContainer()
+        let context = container.mainContext
+        var ids: [UUID] = []
+        for n in 0..<500 {
+            let book = Book(
+                ordinal: n + 1, title: "Book \(n)", author: "A", format: .epub, totalCharacters: 1000,
+                passagesOnly: false, paragraphSegmentCount: 1, passageSegmentCount: 1, importNote: nil
+            )
+            if n < 10 { book.finishedAt = .now }
+            context.insert(book)
+            ids.append(book.id)
+        }
+        try context.save()
+        let store = LibraryStore(context: context)
+        let missing = UUID()
+        let sets = [ReadingSet(bookIDs: Array(ids[0..<10])), ReadingSet(bookIDs: Array(ids[5..<300]) + [missing]),
+                    ReadingSet(bookIDs: Array(ids[300...])), ReadingSet(bookIDs: [missing])]
+        let library = store.allBooks()
+        let start = Date()
+        let overview = ReadingListView.Overview(sets: sets, library: library)
+        let seconds = Date().timeIntervalSince(start)
+        print("SCALE: reading list of 500 books worked out in \(Int(seconds * 1000)) ms")
+        XCTAssertLessThan(seconds, 0.5)
+        XCTAssertEqual(overview.statuses, [.done, .current, .upNext, .empty])
+        XCTAssertEqual(overview.details, ["Done \u{00B7} 10 books", "Reading now \u{00B7} 5 of 295 finished", "Up next \u{00B7} 200 books", "No books in your library"])
+    }
+
     func testBackupsKeepTheReadingList() throws {
         let old = #"{"version":1,"createdAt":"2026-01-01T00:00:00Z","books":[],"shelves":[]}"#
         let decoded = try LibraryBackup.decode(Data(old.utf8))

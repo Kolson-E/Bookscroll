@@ -382,6 +382,7 @@
     "Only posts you had time to read count: each must stay on screen, with the feed still or moving slowly, long enough to read at 800 words a minute. Time counts while you read, with gaps of up to 2 minutes. A word is 6 characters." : {},
     "Open ${book}" : {},
     "Open Book" : {},
+    "Open Reading List" : {},
     "Opens a book in One book mode at your place." : {},
     "Opens Files to choose a folder" : {},
     "Opens Files to pick books" : {},
@@ -539,6 +540,7 @@
     "Yellow" : {},
     "You are here · %lld%%" : {},
     "You have reached the end of your books." : {},
+    "You have reached the end of your reading list." : {},
     "You read %@ today. Streak: %@." : {
       "localizations" : {
         "en" : {

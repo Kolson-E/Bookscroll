@@ -53,7 +53,18 @@ final class FeedViewModel {
     @ObservationIgnored private var pendingFinished: [UUID] = []
     @ObservationIgnored private var pendingTopBook: UUID?
     /// Top visible post, bound to the scroll view.
-    var scrolledID: String?
+    var scrolledID: String? { didSet { updateTopBook() } }
+    /// The book of the top post. It changes far less often than `scrolledID`, so what shows it
+    /// (the title, the toolbar) is not drawn again at every post that scrolls by.
+    private(set) var topBookID: UUID?
+    /// Earlier posts load once the feed shows a post this near the first one, while it stands
+    /// still; at `earlierLimit` they load at once.
+    static let earlierMargin = 40
+    static let earlierLimit = 3
+    /// Posts put above the list at a time: more than one flick passes.
+    static let earlierPageSize = 60
+    static let earlierStillTime: TimeInterval = 0.15
+    @ObservationIgnored private var earlierTask: Task<Void, Never>?
     /// One book and plan mode: the chapters of the top post's book, for the chapter under the title.
     private(set) var chapterTable: [ChapterEntry] = []
     /// The book `chapterTable` belongs to.
@@ -87,7 +98,12 @@ final class FeedViewModel {
     /// Plan mode: the book of the post at the top of the screen, the one being read.
     var planBookID: UUID? {
         guard case .plan = mode else { return nil }
-        return topPost?.bookID
+        return topBookID
+    }
+
+    private func updateTopBook() {
+        let id = topPost?.bookID
+        if id != topBookID { topBookID = id }
     }
 
     /// Loads the chapters of the top post's book when that book changed (plan mode moves
@@ -104,6 +120,12 @@ final class FeedViewModel {
         chapterTable = bookID.map { store.chapters(bookID: $0) } ?? []
     }
 
+    /// The feed reads the reading list.
+    var showsReadingList: Bool {
+        if case .readingList = mode { return true }
+        return false
+    }
+
     var title: String {
         switch mode {
         case let .single(id):
@@ -112,14 +134,10 @@ final class FeedViewModel {
             return shelf.name
         case let .plan(plan):
             // The book being read; the mode menu names the plan.
-            return topPost.map(\.bookTitle) ?? plan.name
+            return books.first { $0.id == topBookID }?.title ?? plan.name
         case let .readingList(list):
             // The set of the post at the top of the screen.
-            var top = posts.first?.bookID
-            if let id = scrolledID, let index = engine?.index(ofPost: id), posts.indices.contains(index) {
-                top = posts[index].bookID
-            }
-            return top.flatMap { list.name(ofSetContaining: $0) } ?? String(localized: "Reading List")
+            return topBookID.flatMap { list.name(ofSetContaining: $0) } ?? String(localized: "Reading List")
         case .mix:
             return "Feed"
         }
@@ -136,8 +154,9 @@ final class FeedViewModel {
 
     func loadMore() {
         guard let engine, !engine.isAtEnd else { return }
+        let before = engine.posts.count
         engine.loadMore()
-        sync()
+        sync(new: engine.posts[before...])
     }
 
     func postAppeared(_ id: String) {
@@ -145,7 +164,29 @@ final class FeedViewModel {
         // The next posts come from memory (`SegmentPrefetcher`), so the next page can load
         // well before the end.
         if index >= engine.posts.count - 20 { loadMore() }
-        if index <= 2 { loadEarlier() }
+        if index < Self.earlierLimit { loadEarlier() } else if index < Self.earlierMargin { loadEarlierWhenStill() }
+    }
+
+    /// Loads earlier posts as soon as the feed stands still, long before the reader comes to
+    /// the first post. Posts put above the list in the middle of a flick make it stutter.
+    private func loadEarlierWhenStill() {
+        guard mode.readsInOrder, earlierTask == nil, engine?.hasEarlierPosts == true else { return }
+        earlierTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                let still = self.now() - self.lastMotion
+                if still >= Self.earlierStillTime { break }
+                try? await Task.sleep(for: .seconds(Self.earlierStillTime - max(0, still)))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.earlierTask = nil
+            self.loadEarlier()
+        }
+    }
+
+    /// Reads the posts before the first one in the background (see `loadEarlier`).
+    private func prepareEarlier() {
+        guard mode.readsInOrder, let place = engine?.earliestPlace else { return }
+        prefetcher.prepareEarlier(book: place.book, style: place.style, before: place.index, count: Self.earlierPageSize * 2)
     }
 
     /// One book mode: puts earlier posts above the list, back to the start of the chapter (or
@@ -156,9 +197,11 @@ final class FeedViewModel {
         let wholeBook = scrollsBack()
         guard wholeBook ? engine.hasEarlierPosts : engine.hasEarlierPostsInChapter else { return }
         let top = scrolledID
-        guard engine.loadEarlier(withinChapter: !wholeBook) > 0 else { return }
-        sync()
+        let added = engine.loadEarlier(Self.earlierPageSize, withinChapter: !wholeBook)
+        guard added > 0 else { return }
+        sync(new: engine.posts[..<added])
         scrolledID = top
+        prepareEarlier()
     }
 
     /// Called when the top visible post changes. That post and all posts above it count as shown.
@@ -283,9 +326,16 @@ final class FeedViewModel {
 
     func refresh() {
         guard let engine else { return }
+        cancelEarlier()
         engine.refresh(seed: UInt64.random(in: .min ... .max))
         sync()
         scrolledID = posts.first?.id
+        prepareEarlier()
+    }
+
+    private func cancelEarlier() {
+        earlierTask?.cancel()
+        earlierTask = nil
     }
 
     /// Picks up imported or deleted books.
@@ -337,10 +387,12 @@ final class FeedViewModel {
         store.save()
         if engine == nil { rebuild() }
         guard let engine else { return }
+        cancelEarlier()
         engine.resetBook(bookID, offset: offset)
         engine.refresh(seed: UInt64.random(in: .min ... .max), leadingBook: bookID)
         sync()
         scrolledID = posts.first?.id
+        prepareEarlier()
     }
 
     /// Starts the feed again from the places stored in the library (after a restore).
@@ -355,6 +407,7 @@ final class FeedViewModel {
 
     private func rebuild(excluding excluded: UUID? = nil) {
         settleNow()
+        cancelEarlier()
         store.invalidateBooks()
         books = store.feedBooks().filter { $0.id != excluded }
         if case let .single(id) = mode, !books.contains(where: { $0.id == id }) {
@@ -381,13 +434,16 @@ final class FeedViewModel {
         scrolledID = posts.first?.id
         chapterTableBookID = nil
         updateChapterTable()
+        prepareEarlier()
     }
 
-    private func sync() {
+    /// Shows the engine's posts. `new`: the posts just added; nil looks for them in the list.
+    private func sync(new added: ArraySlice<FeedPost>? = nil) {
         guard let engine else { return }
-        let new = engine.posts.filter { !preparedIDs.contains($0.id) }
+        let new = (added ?? engine.posts[...]).filter { !preparedIDs.contains($0.id) }
         posts = engine.posts
-        isAtEnd = engine.isAtEnd
+        updateTopBook()
+        if isAtEnd != engine.isAtEnd { isAtEnd = engine.isAtEnd }
         if resumeLineID != engine.resumeLineID { resumeLineID = engine.resumeLineID }
         prepareLayout(of: new)
         prepareImages(of: new)

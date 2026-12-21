@@ -341,7 +341,7 @@ final class FeedEngine {
         var upper = first.segment.index
         while earlier.count < count && upper > 0 && !reachedChapterStart {
             let from = max(0, upper - FeedEngine.fetchBatchSize)
-            var batch = source.segments(book: book, style: bookStyle, from: from, limit: upper - from)
+            var batch = segments(of: book, style: bookStyle, from: from, to: upper)
             guard !batch.isEmpty else { break }
             if withinChapter, let last = batch.lastIndex(where: { $0.chapter != chapter }) {
                 batch.removeSubrange(...last)
@@ -397,6 +397,28 @@ final class FeedEngine {
         posts = added + posts
         rebuildPostIndex()
         return added.count
+    }
+
+    /// Every segment from `start` up to (not with) `end`. A source may answer in parts (the
+    /// prefetcher gives what it has in memory, or a few at a time), so it is asked again until
+    /// the range is full: a part taken for the whole would leave text out of the feed.
+    private func segments(of book: FeedBook, style: PostStyle, from start: Int, to end: Int) -> [SegmentRecord] {
+        var result: [SegmentRecord] = []
+        var next = start
+        while next < end {
+            let part = source.segments(book: book, style: style, from: next, limit: end - next)
+            guard let last = part.last, last.index >= next else { return [] }
+            result += part
+            next = last.index + 1
+        }
+        return result
+    }
+
+    /// One book and plan mode: the book and segment of the first post, when there is text
+    /// before it, so the posts above can be read ahead.
+    var earliestPlace: (book: FeedBook, style: PostStyle, index: Int)? {
+        guard hasEarlierPosts, let bookID = earlierBook, let book = books[bookID], let first = posts.first else { return nil }
+        return (book, first.segment.style, first.segment.index)
     }
 
     /// `post` follows `previous` directly in the same chapter of the same book (a thread).

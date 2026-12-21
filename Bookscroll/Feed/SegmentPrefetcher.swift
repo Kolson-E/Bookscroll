@@ -63,6 +63,7 @@ final class SegmentPrefetcher: SegmentSource {
         /// The end of the furthest request, so a look back does not start a batch behind.
         var frontier = 0
         var loading = false
+        var loadingEarlier = false
     }
 
     private let store: LibraryStore
@@ -150,7 +151,7 @@ final class SegmentPrefetcher: SegmentSource {
     }
 
     /// True while a background batch is being read.
-    var isLoading: Bool { warming > 0 || lanes.values.contains { $0.loading } }
+    var isLoading: Bool { warming > 0 || lanes.values.contains { $0.loading || $0.loadingEarlier } }
 
     /// Posts kept in memory now.
     var keptCount: Int { lanes.values.reduce(0) { $0 + $1.records.count } }
@@ -198,7 +199,8 @@ final class SegmentPrefetcher: SegmentSource {
         }
         if result.isEmpty {
             misses += 1
-            result = store.segments(book: book, style: style, from: index, limit: min(limit, plan.missLimit))
+            // Behind the reader nothing comes in the background by itself: all of it at once.
+            result = store.segments(book: book, style: style, from: index, limit: index < lane.frontier ? limit : min(limit, plan.missLimit))
             for record in result { lane.records[record.index] = record }
         } else {
             hits += 1
@@ -234,6 +236,31 @@ final class SegmentPrefetcher: SegmentSource {
         guard lane.records.count > plan.ahead * 3 else { return }
         let highest = lane.frontier + plan.ahead * 2
         lane.records = lane.records.filter { $0.key >= lowest && $0.key < highest }
+    }
+
+    /// One book and plan modes: reads the `count` posts before `index` in the background, so
+    /// scrolling back finds them in memory.
+    func prepareEarlier(book: FeedBook, style: PostStyle, before index: Int, count: Int) {
+        guard candidates.contains(book.id), index > 0, count > 0 else { return }
+        let key = Key(bookID: book.id, ordinal: book.ordinal, style: style)
+        let lane = lane(for: key)
+        guard !lane.loadingEarlier else { return }
+        let lowest = max(0, index - count)
+        guard let last = (lowest..<index).last(where: { lane.records[$0] == nil }) else { return }
+        lane.loadingEarlier = true
+        let generation = generation
+        let container = container
+        queue.async { [weak self] in
+            let batch = Self.read(container: container, ordinal: key.ordinal, style: key.style, from: lowest, limit: last - lowest + 1)
+            DispatchQueue.main.async {
+                guard let self, self.generation == generation, let lane = self.lanes[key] else { return }
+                lane.loadingEarlier = false
+                for record in batch where lane.records[record.index] == nil {
+                    lane.records[record.index] = record
+                }
+                self.onPrefetched?(batch)
+            }
+        }
     }
 
     private func refill(_ lane: Lane, key: Key, after end: Int, total: Int) {

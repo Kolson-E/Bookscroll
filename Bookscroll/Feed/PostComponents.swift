@@ -398,8 +398,15 @@ struct PostRow: View {
     private var isBookmarked: Bool { bookmarkColor != nil }
 
     @State private var expanded = false
-    /// Width of the post text, for counting its lines (`PostTextMeasure`).
-    @State private var textWidth: CGFloat = 0
+    /// Posts opened with "Show more": they stay open when the reader scrolls away and back.
+    /// A row built again closed would change its height above the reader.
+    private static var expandedIDs: Set<String> = []
+    private var isExpanded: Bool { expanded || Self.expandedIDs.contains(post.id) }
+    /// Width of the post text, for counting its lines (`PostTextMeasure`). It starts with the
+    /// width of the last post: a row must have its full height, with "Show more", in its first
+    /// layout. When the row found its width only after it appeared, a long post that came in
+    /// at the top while scrolling up grew by a line on screen and pushed the feed down.
+    @State private var textWidth: CGFloat = PostTextMeasure.lastWidth
     @State private var bookmarkBurst = false
     /// The bubble of bookmark colours beside the bookmark button.
     @State private var showsColorBubble = false
@@ -434,7 +441,7 @@ struct PostRow: View {
     /// The text has more lines than the collapsed post shows. The lines are counted once per
     /// text, width and font (`PostTextMeasure`), instead of laying out a hidden full copy.
     private var isTruncated: Bool {
-        guard !expanded, textWidth > 0 else { return false }
+        guard !isExpanded, textWidth > 0 else { return false }
         let font = settings.postTypeface.uiFont(size: textSize)
         return PostTextMeasure.lineCount(post.segment.text, font: font, width: textWidth) > collapsedLineLimit
     }
@@ -518,7 +525,10 @@ struct PostRow: View {
                         if !focusMode { topTrailingButtons }
                     }
                 if isTruncated {
-                    Button("Show more") { expanded = true }
+                    Button("Show more") {
+                        Self.expandedIDs.insert(post.id)
+                        expanded = true
+                    }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                         .accessibilityHint("Shows the whole post")
@@ -868,14 +878,14 @@ struct PostRow: View {
             .font(textFont)
             .lineSpacing(textLineSpacing)
             .foregroundStyle(Theme.primaryText)
-            .lineLimit(expanded ? nil : collapsedLineLimit)
+            .lineLimit(isExpanded ? nil : collapsedLineLimit)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 GeometryReader { proxy in
                     Color.clear
                         .onAppear {
-                            textWidth = proxy.size.width
+                            if textWidth != proxy.size.width { textWidth = proxy.size.width }
                             PostTextMeasure.lastWidth = proxy.size.width
                         }
                         .onChange(of: proxy.size.width) { _, width in

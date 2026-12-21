@@ -31,18 +31,43 @@ struct ReadingListView: View {
 
     private var sets: [ReadingSet] { app.readingList.sets }
 
-    private var libraryIDs: Set<UUID> {
-        _ = app.libraryVersion
-        return Set(app.store.allBooks().map(\.id))
+    /// What the list shows about the library, worked out once each time the list is drawn.
+    /// (It was read from every book again for every book of every set: with 200 books in the
+    /// list, opening it stopped the app for seconds.)
+    struct Overview {
+        let books: [UUID: Book]
+        let finished: Set<UUID>
+        let statuses: [ReadingSetStatus]
+        /// "Reading now · 2 of 5 finished", for each set.
+        let details: [String]
+
+        @MainActor
+        init(sets: [ReadingSet], library: [Book]) {
+            let books = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let finished = Set(library.filter { $0.finishedAt != nil }.map(\.id))
+            let statuses = ReadingListStore.statuses(of: sets, finished: finished, library: Set(books.keys))
+            var details: [String] = []
+            for (set, status) in zip(sets, statuses) {
+                let count = set.bookIDs.filter { books[$0] != nil }.count
+                switch status {
+                case .done: details.append(String(localized: "Done \u{00B7} \(count) books"))
+                case .current:
+                    let done = set.bookIDs.filter { finished.contains($0) }.count
+                    details.append(String(localized: "Reading now \u{00B7} \(done) of \(count) finished"))
+                case .upNext: details.append(String(localized: "Up next \u{00B7} \(count) books"))
+                case .empty: details.append(String(localized: "No books in your library"))
+                }
+            }
+            self.books = books
+            self.finished = finished
+            self.statuses = statuses
+            self.details = details
+        }
     }
 
-    private var finishedIDs: Set<UUID> {
+    private var overview: Overview {
         _ = app.libraryVersion
-        return Set(app.store.allBooks().filter { $0.finishedAt != nil }.map(\.id))
-    }
-
-    private var statuses: [ReadingSetStatus] {
-        ReadingListStore.statuses(of: sets, finished: finishedIDs, library: libraryIDs)
+        return Overview(sets: sets, library: app.store.allBooks())
     }
 
     private var isFeedShowingList: Bool {
@@ -50,6 +75,7 @@ struct ReadingListView: View {
     }
 
     var body: some View {
+        let overview = self.overview
         NavigationStack {
             List {
                 if sets.isEmpty {
@@ -66,17 +92,20 @@ struct ReadingListView: View {
                     }
                     .listRowBackground(Theme.secondaryBackground)
                 }
-                let currentStatuses = statuses
                 ForEach(Array(sets.enumerated()), id: \.element.id) { index, set in
                     Section {
                         ForEach(set.bookIDs, id: \.self) { bookID in
-                            if let book = app.store.book(id: bookID) {
+                            if let book = overview.books[bookID] {
                                 bookRow(book, in: set)
                             }
                         }
                         .onMove { app.readingList.moveBooks(in: set.id, fromOffsets: $0, toOffset: $1) }
                     } header: {
-                        header(set, index: index, status: currentStatuses.indices.contains(index) ? currentStatuses[index] : .upNext)
+                        header(
+                            set, index: index,
+                            status: overview.statuses.indices.contains(index) ? overview.statuses[index] : .upNext,
+                            detail: overview.details.indices.contains(index) ? overview.details[index] : ""
+                        )
                     }
                     .listRowBackground(Theme.secondaryBackground)
                 }
@@ -109,7 +138,7 @@ struct ReadingListView: View {
             .navigationTitle("Reading List")
             .navigationBarTitleDisplayMode(.inline)
             .themedNavigationBar()
-            .toolbar { toolbar }
+            .toolbar { listToolbar(hasDoneSets: overview.statuses.contains(.done)) }
             .safeAreaInset(edge: .bottom) { bottomBar }
             .onChange(of: sets.map(\.id)) { _, ids in selection.formIntersection(ids) }
             .confirmationDialog(
@@ -162,7 +191,8 @@ struct ReadingListView: View {
             }
             .confirmationDialog("Remove the finished sets?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
                 Button("Remove Finished Sets", role: .destructive) {
-                    app.readingList.removeDoneSets(finished: finishedIDs, library: libraryIDs)
+                    let now = self.overview
+                    app.readingList.removeDoneSets(finished: now.finished, library: Set(now.books.keys))
                 }
             } message: {
                 Text("Sets whose books are all finished leave the list. The books stay in your library.")
@@ -212,7 +242,7 @@ struct ReadingListView: View {
             .accessibilityIdentifier("readingList.book")
     }
 
-    private func header(_ set: ReadingSet, index: Int, status: ReadingSetStatus) -> some View {
+    private func header(_ set: ReadingSet, index: Int, status: ReadingSetStatus, detail: String) -> some View {
         HStack(spacing: 8) {
             if isSelecting {
                 let isOn = selection.contains(set.id)
@@ -234,7 +264,7 @@ struct ReadingListView: View {
                     .font(.headline)
                     .foregroundStyle(Theme.primaryText)
                     .textCase(nil)
-                Text(statusText(status, set: set))
+                Text(detail)
                     .font(.caption)
                     .foregroundStyle(status == .current ? Theme.accent : Theme.secondaryText)
                     .textCase(nil)
@@ -279,19 +309,8 @@ struct ReadingListView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func statusText(_ status: ReadingSetStatus, set: ReadingSet) -> String {
-        let inLibrary = set.bookIDs.filter { libraryIDs.contains($0) }
-        let finished = inLibrary.filter { finishedIDs.contains($0) }.count
-        switch status {
-        case .done: return String(localized: "Done \u{00B7} \(inLibrary.count) books")
-        case .current: return String(localized: "Reading now \u{00B7} \(finished) of \(inLibrary.count) finished")
-        case .upNext: return String(localized: "Up next \u{00B7} \(inLibrary.count) books")
-        case .empty: return String(localized: "No books in your library")
-        }
-    }
-
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private func listToolbar(hasDoneSets: Bool) -> some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
             Button("Done") { dismiss() }
                 .accessibilityIdentifier("readingList.done")
@@ -314,7 +333,7 @@ struct ReadingListView: View {
                     Button { isConfirmingClear = true } label: {
                         Label("Remove Finished Sets", systemImage: "checkmark.circle")
                     }
-                    .disabled(!statuses.contains(.done))
+                    .disabled(!hasDoneSets)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }

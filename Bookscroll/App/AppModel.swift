@@ -492,13 +492,35 @@ final class AppModel {
     }
 
     func presentReadingList() {
-        isReadingListPresented = true
+        closeSheets()
+        show(\.isReadingListPresented)
     }
 
     func presentFinder() {
-        readerRequest = nil
-        shareRequest = nil
-        isFinderPresented = true
+        closeSheets()
+        show(\.isFinderPresented)
+    }
+
+    /// Requests of the other sheets on the root view. One left behind (its sheet could not
+    /// show because a menu or another sheet was still closing) would keep the next one away.
+    private func closeSheets() {
+        if readerRequest != nil { readerRequest = nil }
+        if shareRequest != nil { shareRequest = nil }
+        if shareCardRequest != nil { shareCardRequest = nil }
+        if jumpRequest != nil { jumpRequest = nil }
+        if lookUpPost != nil { lookUpPost = nil }
+    }
+
+    /// Turns a sheet's flag on. A flag that is on already belongs to a sheet that never showed
+    /// (nobody can ask for a sheet that covers the screen): setting it again would change
+    /// nothing and the tap would do nothing, so it goes off first.
+    private func show(_ flag: ReferenceWritableKeyPath<AppModel, Bool>) {
+        guard self[keyPath: flag] else {
+            self[keyPath: flag] = true
+            return
+        }
+        self[keyPath: flag] = false
+        DispatchQueue.main.async { [weak self] in self?[keyPath: flag] = true }
     }
 
     /// File names of the books in the library, lowercased (Find Books marks these).
@@ -1135,7 +1157,8 @@ final class AppModel {
     func actions(for post: FeedPost) -> PostActions {
         let bookID = post.bookID
         return PostActions(
-            bookFeedWeight: store.feedBook(id: bookID)?.feedWeight ?? 1,
+            // Only the weight: a view that reads the book's place is drawn again at each save.
+            bookFeedWeight: store.book(id: bookID)?.feedWeight ?? 1,
             bookmark: { [weak self] in self?.marks.toggle(.bookmark, post) },
             addBookmark: { [weak self] in self?.marks.addBookmark(post) },
             setBookmarkColor: { [weak self] color in self?.marks.setBookmarkColor(color, post) },

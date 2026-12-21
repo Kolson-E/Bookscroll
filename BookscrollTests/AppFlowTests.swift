@@ -251,6 +251,69 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(app.feed.posts.first?.segment.index, 0, "With the setting on, back to the start of the book")
     }
 
+    /// Earlier posts load while the feed stands still, long before the first post shows, and
+    /// never in the middle of a flick.
+    func testEarlierPostsLoadWhileTheFeedStandsStill() async throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 400)])
+        let book = try XCTUnwrap(app.store.feedBook(id: ids[0]))
+        let place = try XCTUnwrap(app.store.segments(book: book, style: .paragraph, from: 300, limit: 1).first)
+        app.store.setPosition(bookID: ids[0], offset: place.charStart)
+        var clock: TimeInterval = 100
+        app.feed.now = { clock }
+        app.feed.scrollsBack = { true }
+        app.feed.configure(style: .paragraph, mode: .single(ids[0]))
+        app.feed.postAppeared(try XCTUnwrap(app.feed.posts.first?.id))
+        let top = 300 - FeedViewModel.earlierPageSize
+        XCTAssertEqual(app.feed.posts.first?.segment.index, top)
+        XCTAssertEqual(app.feed.posts.first { $0.id == app.feed.scrolledID }?.segment.index, 300, "The place on screen stays")
+
+        // In a flick: a post near the first one shows, and the list stays as it is.
+        app.feed.feedScrolled(to: 1000)
+        app.feed.postAppeared(app.feed.posts[20].id)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(app.feed.posts.first?.segment.index, top, "Not while the feed moves")
+        // It stands still.
+        clock += 1
+        for _ in 0..<100 where app.feed.posts.first?.segment.index == top { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(app.feed.posts.first?.segment.index, top - FeedViewModel.earlierPageSize)
+        let indexes = app.feed.posts.map(\.segment.index)
+        XCTAssertEqual(indexes, Array((indexes.first ?? 0)...(indexes.last ?? 0)))
+    }
+
+    /// A sheet's flag that stayed on after its sheet could not show must not make the next
+    /// taps do nothing.
+    func testTheReadingListOpensAfterASheetThatNeverShowed() async throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 20)])
+        app.presentJump(bookID: ids[0])
+        app.presentReadingList()
+        XCTAssertNil(app.jumpRequest, "A request left behind does not keep the list away")
+        XCTAssertTrue(app.isReadingListPresented)
+        // The flag is still on: the next tap turns it off and on, so SwiftUI presents again.
+        app.presentReadingList()
+        XCTAssertFalse(app.isReadingListPresented)
+        for _ in 0..<50 where !app.isReadingListPresented { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(app.isReadingListPresented)
+    }
+
+    /// Scrolling inside one book changes the top post, not what the title and toolbar show.
+    func testTheTitleOnlyChangesWithTheBookAtTheTop() throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 60)])
+        app.feed.configure(style: .paragraph, mode: .plan(PlanSelection(id: UUID(), name: "Plan", bookIDs: ids)))
+        let changed = expectation(description: "The title or the toolbar changed")
+        changed.isInverted = true
+        withObservationTracking {
+            _ = app.feed.title
+            _ = app.feed.planBookID
+        } onChange: { changed.fulfill() }
+        for post in app.feed.posts.prefix(20) {
+            app.feed.scrolledID = post.id
+            app.feed.didScroll(to: post.id)
+        }
+        // The navigation bar is not drawn again at every post.
+        wait(for: [changed], timeout: 0.2)
+        XCTAssertEqual(app.feed.title, "Alpha")
+    }
+
     /// Posts on screen long enough to read count in the stats; posts that went by too fast do
     /// not, but the place in the book still moves past them.
     func testOnlyPostsOnScreenLongEnoughCountAsRead() throws {

@@ -235,6 +235,8 @@ struct ScrollChromeTrace: Equatable, Sendable {
 struct ScrollChromeObserver: UIViewRepresentable {
     /// Off: the bars stay in place (VoiceOver, UI tests).
     var isEnabled: Bool
+    /// The scroll view is drawn upside down (Settings › "Scroll up to read on").
+    var isFlipped = false
     /// UI tests only: the trace each time the bars come to rest.
     var onTrace: ((String) -> Void)?
 
@@ -245,6 +247,7 @@ struct ScrollChromeObserver: UIViewRepresentable {
     func updateUIView(_ view: ScrollChromeView, context: Context) {
         view.onTrace = onTrace
         view.followScrollViewChange()
+        view.isFlipped = isFlipped
         view.isEnabled = isEnabled
     }
 
@@ -263,6 +266,10 @@ final class ScrollChromeView: UIView {
             apply(input: nil)
         }
     }
+
+    /// The scroll view is drawn upside down: a finger that moves down moves the content on, as
+    /// one that moves up does in a plain feed.
+    var isFlipped = false
 
     var onTrace: ((String) -> Void)?
 
@@ -508,11 +515,18 @@ final class ScrollChromeView: UIView {
         offset > topOffset(scrollView) + 0.5 && offset < bottomOffset(scrollView) - 0.5
     }
 
+    /// A finger's movement down the window, as movement down the feed's own content. In a feed
+    /// drawn upside down the two are opposite: without this the bars came in under the finger
+    /// and went away again in the flick that followed.
+    nonisolated static func alongContent(_ y: CGFloat, isFlipped: Bool) -> CGFloat {
+        isFlipped ? -y : y
+    }
+
     /// Under the finger, the bars follow the finger itself, so layout changes of the feed
     /// during the drag do not move them.
     @objc private func panChanged(_ recognizer: UIPanGestureRecognizer) {
         guard isEnabled, let scrollView else { return }
-        let fingerY = recognizer.translation(in: nil).y
+        let fingerY = Self.alongContent(recognizer.translation(in: nil).y, isFlipped: isFlipped)
         switch recognizer.state {
         case .began:
             stopEasing()
@@ -533,7 +547,7 @@ final class ScrollChromeView: UIView {
             }
             trace.lastPanMoved += motion.hidden - before
         case .ended, .cancelled, .failed:
-            fingerLifted(velocity: -recognizer.velocity(in: nil).y, in: scrollView)
+            fingerLifted(velocity: -Self.alongContent(recognizer.velocity(in: nil).y, isFlipped: isFlipped), in: scrollView)
         default:
             break
         }
@@ -774,7 +788,8 @@ final class ScrollChromeView: UIView {
         if let navigationBar {
             let offset = motion.navigationOffset
             navigationBar.layer.sublayerTransform = offset == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, -offset, 0)
-            navigationBar.alpha = motion.navigationAlpha
+            // UIKit gives no touches to a bar it does not draw.
+            navigationBar.alpha = motion.isHidden ? 0 : motion.navigationAlpha
         }
         if let tabBar {
             let offset = motion.tabOffset
@@ -792,8 +807,12 @@ final class ScrollChromeView: UIView {
         if appliedHidden != hidden {
             appliedHidden = hidden
             if let navigationBar {
+                // Never `isUserInteractionEnabled = false`, as for the tab bar (see
+                // `touchShield`): the title and the buttons are built again while the feed
+                // scrolls, and on iOS 26 a button built while its bar refuses touches goes on
+                // refusing them. The feed menu then did nothing when tapped.
                 navigationBar.accessibilityElementsHidden = hidden
-                navigationBar.isUserInteractionEnabled = !hidden
+                navigationBar.isUserInteractionEnabled = true
             }
             if let tabBar {
                 // Never `isUserInteractionEnabled = false` on the tab bar (see `touchShield`).

@@ -179,65 +179,22 @@ struct FeedView: View {
     }
 
     private var timeline: some View {
-        @Bindable var feed = app.feed
-        // Settings › "Scroll up to read on": the scroll view is drawn upside down and each
-        // row the right way up, so the list runs upward and its logic (paging, places,
-        // reading stats) stays the same.
-        let upward = AppSettings.shared.scrollsUpward
-        let _ = FeedBuildCount.list()
-        return ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(feed.posts) { post in
-                    PostRow(
-                        post: post,
-                        bookmarkColor: app.marks.bookmarkColor(post),
-                        highlights: app.marks.highlightRanges(for: post),
-                        bookmarkHighlights: app.marks.bookmarkHighlights(for: post),
-                        actions: app.actions(for: post),
-                        showsResumeLine: post.id == feed.resumeLineID,
-                        upward: upward
-                    )
-                    .feedProbed(post.id)
-                    .flippedVertically(upward)
-                    .onAppear { feed.postAppeared(post.id) }
-                    // Reading stats: how long the post is on screen (see `ReadingExposure`).
-                    .background {
-                        GeometryReader { proxy in
-                            Color.clear
-                                .onChange(of: ReadingExposure.isVisible(proxy), initial: true) { _, isVisible in
-                                    feed.postVisibility(post.id, isVisible: isVisible)
-                                }
-                        }
-                        .accessibilityHidden(true)
-                    }
-                    .onDisappear { feed.postVisibility(post.id, isVisible: false) }
-                }
-                FeedFooter(isAtEnd: feed.isAtEnd)
-                    .flippedVertically(upward)
-                    .id("feed-footer")
-                    .onAppear { feed.loadMore() }
-            }
-            .scrollTargetLayout()
-            .background(alignment: .top) {
-                ScrollMotionObserver { feed.feedScrolled(to: $0) }
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            }
-            .background(alignment: .top) {
-                ScrollChromeObserver(
-                    isEnabled: hidesBarsOnScroll,
-                    onTrace: Self.tracesBars ? { barTrace = $0 } : nil
-                )
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
-            }
+        FeedTimeline(
+            hidesBars: hidesBarsOnScroll,
+            upward: AppSettings.shared.scrollsUpward,
+            onTrace: Self.tracesBars ? { barTrace = $0 } : nil
+        )
+    }
+
+    /// Opens Choose Books. The flag can be left on by a sheet that never showed; setting it
+    /// again would then change nothing, so it goes off first.
+    private func presentChooseBooks() {
+        guard isChoosingBooks else {
+            isChoosingBooks = true
+            return
         }
-        .scrollPosition(id: $feed.scrolledID)
-        .flippedVertically(upward)
-        // The indicator of a flipped scroll view moves the wrong way.
-        .scrollIndicators(upward ? .hidden : .automatic)
-        .refreshable { feed.refresh() }
-        .onChange(of: feed.scrolledID) { _, id in feed.didScroll(to: id) }
+        isChoosingBooks = false
+        DispatchQueue.main.async { isChoosingBooks = true }
     }
 
     private var modeMenu: some View {
@@ -254,7 +211,7 @@ struct FeedView: View {
                 selection.wrappedValue = "mix"
             }
             MenuChoice(title: chosenMenuTitle, symbol: "checklist", isSelected: selection.wrappedValue == Self.chosenTag) {
-                isChoosingBooks = true
+                presentChooseBooks()
             }
             Section {
                 MenuChoice(
@@ -262,7 +219,9 @@ struct FeedView: View {
                     symbol: "list.number",
                     isSelected: selection.wrappedValue == FeedModeChoice.readingListTag
                 ) {
-                    if app.readingList.sets.isEmpty {
+                    // With no sets, or when the feed shows the list already (choosing it again
+                    // would change nothing), the list itself opens.
+                    if app.readingList.sets.isEmpty || selection.wrappedValue == FeedModeChoice.readingListTag {
                         app.presentReadingList()
                     } else {
                         selection.wrappedValue = FeedModeChoice.readingListTag
@@ -305,7 +264,7 @@ struct FeedView: View {
                 if choices.count < app.feed.books.count {
                     // Choose Books with one book reads it in One book mode.
                     MenuChoice(title: String(localized: "All Books\u{2026}"), symbol: "books.vertical", isSelected: false) {
-                        isChoosingBooks = true
+                        presentChooseBooks()
                     }
                 }
             }
@@ -405,7 +364,126 @@ struct FeedView: View {
     }
 }
 
-/// One choice in a menu: a checkmark when selected, else its symbol (if any).
+/// The feed's scrolling list. A view of its own, and it never reads the scroll position (see
+/// `FeedPlace`): a post that scrolls by does not build the list, its rows, the title and the
+/// menus again.
+@MainActor
+private struct FeedTimeline: View {
+    @Environment(AppModel.self) private var app
+    let hidesBars: Bool
+    /// Settings › "Scroll up to read on": the scroll view is drawn upside down and each
+    /// row the right way up, so the list runs upward and its logic (paging, places,
+    /// reading stats) stays the same.
+    let upward: Bool
+    let onTrace: ((String) -> Void)?
+
+    var body: some View {
+        let feed = app.feed
+        let _ = FeedBuildCount.list()
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(feed.posts) { post in
+                    FeedRow(
+                        content: FeedRow.Content(
+                            post: post,
+                            bookmarkColor: app.marks.bookmarkColor(post),
+                            highlights: app.marks.highlightRanges(for: post),
+                            bookmarkHighlights: app.marks.bookmarkHighlights(for: post),
+                            feedWeight: app.store.book(id: post.bookID)?.feedWeight ?? 1,
+                            showsResumeLine: post.id == feed.resumeLineID,
+                            upward: upward
+                        ),
+                        app: app
+                    )
+                    .equatable()
+                }
+                FeedFooter(isAtEnd: feed.isAtEnd, showsReadingList: feed.showsReadingList) { app.presentReadingList() }
+                    .flippedVertically(upward)
+                    .id("feed-footer")
+                    .onAppear { feed.loadMore() }
+            }
+            .scrollTargetLayout()
+            .background(alignment: .top) {
+                ScrollMotionObserver { feed.feedScrolled(to: $0) }
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+            .background(alignment: .top) {
+                ScrollChromeObserver(isEnabled: hidesBars, isFlipped: upward, onTrace: onTrace)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .modifier(FeedPlace(feed: feed))
+        .flippedVertically(upward)
+        // The indicator of a flipped scroll view moves the wrong way.
+        .scrollIndicators(upward ? .hidden : .automatic)
+        .refreshable { feed.refresh() }
+    }
+}
+
+/// Ties the scroll view to the post at its top. The only part of the feed that is built again
+/// when that post changes.
+@MainActor
+private struct FeedPlace: ViewModifier {
+    @Bindable var feed: FeedViewModel
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition(id: $feed.scrolledID)
+            .onChange(of: feed.scrolledID) { _, id in feed.didScroll(to: id) }
+    }
+}
+
+/// One post of the feed. Its row is built again only when something it shows changed, not each
+/// time more posts load.
+@MainActor
+private struct FeedRow: View, Equatable {
+    struct Content: Equatable, Sendable {
+        let post: FeedPost
+        let bookmarkColor: MarkColor?
+        let highlights: [NSRange]
+        let bookmarkHighlights: [MarkerRange]
+        /// The book's Mix weight, for the tick in the post's menu.
+        let feedWeight: Double
+        let showsResumeLine: Bool
+        let upward: Bool
+    }
+
+    let content: Content
+    let app: AppModel
+
+    nonisolated static func == (a: FeedRow, b: FeedRow) -> Bool { a.content == b.content }
+
+    var body: some View {
+        let feed = app.feed
+        let post = content.post
+        PostRow(
+            post: post,
+            bookmarkColor: content.bookmarkColor,
+            highlights: content.highlights,
+            bookmarkHighlights: content.bookmarkHighlights,
+            actions: app.actions(for: post),
+            showsResumeLine: content.showsResumeLine,
+            upward: content.upward
+        )
+        .feedProbed(post.id)
+        .flippedVertically(content.upward)
+        .onAppear { feed.postAppeared(post.id) }
+        // Reading stats: how long the post is on screen (see `ReadingExposure`).
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onChange(of: ReadingExposure.isVisible(proxy), initial: true) { _, isVisible in
+                        feed.postVisibility(post.id, isVisible: isVisible)
+                    }
+            }
+            .accessibilityHidden(true)
+        }
+        .onDisappear { feed.postVisibility(post.id, isVisible: false) }
+    }
+}
+
 @MainActor
 extension View {
     /// Drawn upside down when `isOn` (Settings › "Scroll up to read on").
@@ -414,6 +492,7 @@ extension View {
     }
 }
 
+/// One choice in a menu: a checkmark when selected, else its symbol (if any).
 struct MenuChoice: View {
     let title: String
     var symbol: String?
@@ -437,13 +516,23 @@ struct MenuChoice: View {
 @MainActor
 private struct FeedFooter: View {
     let isAtEnd: Bool
+    /// Reading list mode: a button to the list, so its end is not a dead end.
+    let showsReadingList: Bool
+    let openReadingList: () -> Void
 
     var body: some View {
         Group {
             if isAtEnd {
-                Text("You have reached the end of your books.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondaryText)
+                VStack(spacing: 12) {
+                    Text(showsReadingList ? "You have reached the end of your reading list." : "You have reached the end of your books.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                    if showsReadingList {
+                        Button("Open Reading List", action: openReadingList)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("feed.end.readingList")
+                    }
+                }
             } else {
                 ProgressView()
                     .accessibilityLabel("Loading more posts")

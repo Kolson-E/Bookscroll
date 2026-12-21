@@ -165,6 +165,26 @@ final class ScrollChromeTests: XCTestCase {
         XCTAssertTrue(View.continues(0, after: 10), "Standing still")
     }
 
+    /// "Scroll up to read on" draws the feed upside down: a finger that moves down reads on, so
+    /// the bars must go away under it, as the content's own movement says in the flick after.
+    func testTheFingerAndTheContentAgreeInAFeedDrawnUpsideDown() {
+        // A finger moves 80 points down the window in 8 steps.
+        for (isFlipped, startsHidden, endsHidden) in [(true, false, true), (false, true, false)] {
+            var motion = iPhone()
+            if startsHidden { motion.place(motion.fullDistance) }
+            var last = ScrollChromeView.alongContent(0, isFlipped: isFlipped)
+            for step in 1...12 {
+                let finger = ScrollChromeView.alongContent(CGFloat(step) * 12, isFlipped: isFlipped)
+                motion.scroll(by: last - finger)
+                last = finger
+            }
+            XCTAssertEqual(motion.isHidden, endsHidden, "Flipped \(isFlipped)")
+            // The flick after it (900 points a second) goes on the same way.
+            let velocity = -ScrollChromeView.alongContent(900, isFlipped: isFlipped)
+            XCTAssertEqual(velocity > 0, isFlipped, "Reading on is a positive content speed")
+        }
+    }
+
     func testALateFrameNeverOvershoots() {
         var motion = iPhone()
         motion.place(80)
