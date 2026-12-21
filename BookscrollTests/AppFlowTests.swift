@@ -303,6 +303,25 @@ final class AppFlowTests: XCTestCase {
         try await waitForEarlier()
     }
 
+    /// A pull at the top of a book shows what comes before; it does not start the feed again
+    /// while there is more above.
+    func testAPullAtTheTopOfABookLoadsEarlierPosts() throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 400)])
+        let book = try XCTUnwrap(app.store.feedBook(id: ids[0]))
+        let place = try XCTUnwrap(app.store.segments(book: book, style: .paragraph, from: 100, limit: 1).first)
+        app.store.setPosition(bookID: ids[0], offset: place.charStart)
+        app.feed.scrollsBack = { true }
+        app.feed.configure(style: .paragraph, mode: .single(ids[0]))
+        let first = app.feed.scrolledID
+        app.feed.pulledDown()
+        XCTAssertEqual(app.feed.posts.first?.segment.index, 100 - FeedViewModel.earlierPageSize)
+        XCTAssertEqual(app.feed.scrolledID, first, "The place on screen stays")
+        app.feed.pulledDown()
+        XCTAssertEqual(app.feed.posts.first?.segment.index, 0, "Never back to the saved place")
+        app.feed.pulledDown()
+        XCTAssertEqual(app.feed.posts.first?.segment.index, 100, "At the start of the book it goes back to the saved place")
+    }
+
     /// A sheet's flag that stayed on after its sheet could not show must not make the next
     /// taps do nothing.
     func testTheReadingListOpensAfterASheetThatNeverShowed() async throws {

@@ -418,7 +418,7 @@ private struct FeedTimeline: View {
         .flippedVertically(upward)
         // The indicator of a flipped scroll view moves the wrong way.
         .scrollIndicators(upward ? .hidden : .automatic)
-        .refreshable { feed.refresh() }
+        .refreshable { feed.pulledDown() }
     }
 }
 

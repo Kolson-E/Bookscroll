@@ -437,6 +437,10 @@ bar are ones you scrolled past; the post below it is where you were. The bar doe
 nothing sits above that post, and it moves only when the feed is built again (a mode switch, a
 relaunch, pull to refresh). VoiceOver reads "You were here." on that post.
 
+In One book and plan mode a pull at the top loads the posts before the first one. Only when
+nothing comes before it (the start of the chapter, or of the book with "Scroll back through the
+book") does a pull build the feed again, from your saved place.
+
 ### Mix filters
 
 Mix leaves out books that are hidden, snoozed (until the snooze ends) or finished, and picks

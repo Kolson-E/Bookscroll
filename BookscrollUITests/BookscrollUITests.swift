@@ -1417,10 +1417,19 @@ final class BookscrollUITests: XCTestCase {
             }
             if run.oneBook {
                 // One book mode starts with the post Mix showed at the top; the posts before it
-                // must still be there to scroll back to.
-                let built = before["rows"] ?? 0
-                step("back first", count: 6, readsOn: false)
-                XCTAssertGreaterThan((before["rows"] ?? 0) - built, 5, "Earlier posts came on screen")
+                // must still be there to scroll back to, however soon the first flick comes.
+                for n in 1...3 {
+                    if n > 1 {
+                        openToolbarMenu(app, "Feed mode", choice: "Mix all books").tap()
+                        XCTAssertTrue(app.navigationBars["Feed"].waitForExistence(timeout: 5))
+                        openToolbarMenu(app, "Feed mode", choice: "The Tall Tale").tap()
+                        XCTAssertTrue(app.navigationBars["The Tall Tale"].waitForExistence(timeout: 5))
+                        before = feedProbe(app)
+                    }
+                    let built = before["rows"] ?? 0
+                    step("back first \(n)", count: 6, readsOn: false)
+                    XCTAssertGreaterThan((before["rows"] ?? 0) - built, 5, "Earlier posts came on screen (\(n))")
+                }
             }
             step("on", count: 10, readsOn: true)
             step("back", count: 10, readsOn: false)

@@ -336,6 +336,17 @@ final class FeedViewModel {
         return Int((Double(end - start) * Double(read) / Double(passed)).rounded())
     }
 
+    /// The reader pulled the feed down at its top. In a book read straight through that means
+    /// "show me what comes before": those posts load now. A restart here would take them away
+    /// again and hold the reader at the saved place, however often they flick. With nothing
+    /// before the first post, and in mixed feeds, the feed starts again.
+    func pulledDown() {
+        guard let engine else { return }
+        let first = engine.posts.first?.id
+        loadEarlier()
+        if engine.posts.first?.id == first { refresh() }
+    }
+
     func refresh() {
         guard let engine else { return }
         cancelEarlier()
