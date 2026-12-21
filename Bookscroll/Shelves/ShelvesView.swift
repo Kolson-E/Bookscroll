@@ -362,6 +362,7 @@ struct ShelfDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("feedMode") private var feedModeRaw = "mix"
     @AppStorage("feedShelfID") private var feedShelfID = ""
+    @AppStorage(FocusFeed.key) private var focusShelfID = ""
     let shelfID: UUID
     @State private var isAddingBooks = false
     @State private var isRenaming = false
@@ -478,6 +479,7 @@ struct ShelfDetailView: View {
     }
 
     private func readInFeed() {
+        focusShelfID = ""
         feedShelfID = shelfID.uuidString
         feedModeRaw = "shelf"
         app.selectedTab = .feed

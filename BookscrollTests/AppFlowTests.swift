@@ -295,6 +295,31 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.isReadingListPresented)
     }
 
+    /// "Continue in feed from here" for a book the feed does not show opens that book.
+    func testContinueInFeedOpensABookTheFeedDoesNotShow() throws {
+        let defaults = UserDefaults.standard
+        let keys = ["feedMode", "singleBookID", FocusFeed.key]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
+        let (app, ids) = try makeApp(books: [("Alpha", 40), ("Beta", 40)])
+        let beta = try XCTUnwrap(app.store.feedBook(id: ids[1]))
+        let place = try XCTUnwrap(app.store.segments(book: beta, style: .paragraph, from: 12, limit: 1).first)
+
+        FocusFeed.set(shelfID: UUID())
+        app.feed.configure(style: .paragraph, mode: .single(ids[0]))
+        app.continueInFeed(bookID: ids[1], offset: place.charStart)
+        XCTAssertEqual(app.feed.mode, .single(ids[1]))
+        XCTAssertEqual(app.feed.posts.first?.segment.index, 12)
+        XCTAssertEqual(defaults.string(forKey: "feedMode"), "single")
+        XCTAssertNil(defaults.string(forKey: FocusFeed.key), "The Focus shelf does not take the feed back")
+
+        // A feed that shows the book stays as it is.
+        app.feed.configure(style: .paragraph, mode: .mix)
+        app.continueInFeed(bookID: ids[1], offset: place.charStart)
+        XCTAssertEqual(app.feed.mode, .mix)
+        XCTAssertEqual(app.feed.posts.first?.bookID, ids[1])
+    }
+
     /// Scrolling inside one book changes the top post, not what the title and toolbar show.
     func testTheTitleOnlyChangesWithTheBookAtTheTop() throws {
         let (app, ids) = try makeApp(books: [("Alpha", 60)])

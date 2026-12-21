@@ -1119,6 +1119,9 @@ final class AppModel {
             return
         }
         let defaults = UserDefaults.standard
+        // The reader's own choice ends a Focus shelf, as in the feed menu: the shelf would
+        // take the feed back at once.
+        FocusFeed.set(shelfID: nil, defaults: defaults)
         defaults.set("single", forKey: "feedMode")
         defaults.set(bookID.uuidString, forKey: "singleBookID")
         feed.configure(style: feed.style, mode: .single(bookID), wordLimit: feed.wordLimit)
@@ -1150,6 +1153,13 @@ final class AppModel {
     func continueInFeed(bookID: UUID, offset: Int) {
         readerRequest = nil
         feed.jump(bookID: bookID, offset: offset)
+        if feed.posts.first?.bookID != bookID {
+            // The feed cannot show this book (another book in One book mode, a shelf or set
+            // without it, hidden from Mix): it opens in One book mode instead of the button
+            // seeming to do nothing.
+            jump(bookID: bookID, offset: offset)
+            return
+        }
         selectedTab = .feed
     }
 
