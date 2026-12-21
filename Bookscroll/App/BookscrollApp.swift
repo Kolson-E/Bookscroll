@@ -116,6 +116,7 @@ struct RootView: View {
                 .accessibilityHidden(true)
         }
         .watchdogReadout()
+        .feedProbeReadout()
         .tint(Theme.accent)
         .preferredColorScheme(settings.theme.colorScheme)
         .fileImporter(

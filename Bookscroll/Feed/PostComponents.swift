@@ -463,6 +463,7 @@ struct PostRow: View {
     }
 
     var body: some View {
+        let _ = FeedBuildCount.row()
         VStack(spacing: 0) {
             if upward {
                 ThemedDivider()

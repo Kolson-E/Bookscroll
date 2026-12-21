@@ -19,6 +19,12 @@ enum UITestSupport {
     static let largeLibraryArgument = "-UITestLargeLibrary"
     static let largeLibraryCount = 200
     static let largeLibraryLongTitle = "The Long Road"
+    /// With the large library: a reading list with every book in it, in sets of 40.
+    static let largeReadingListArgument = "-UITestLargeReadingList"
+    /// One book of 400 paragraphs, every third one long enough for "Show more", with the
+    /// reader in the middle of it: for the scroll-up test.
+    static let tallPostsArgument = "-UITestTallPosts"
+    static let tallPostsTitle = "The Tall Tale"
     // Settings can be given as launch arguments, for example `-appTheme light`: UserDefaults
     // reads them before the stored values.
 
@@ -62,6 +68,13 @@ enum UITestSupport {
                 try addLargeLibrary(to: container.mainContext, covers: covers)
             } catch {
                 fatalError("The UI test large library could not be added: \(error)")
+            }
+        }
+        if arguments.contains(tallPostsArgument) {
+            do {
+                try addTallPosts(to: container.mainContext)
+            } catch {
+                fatalError("The UI test book of tall posts could not be added: \(error)")
             }
         }
         if arguments.contains(sampleBooksArgument) {
@@ -122,7 +135,28 @@ enum UITestSupport {
         }
     }
 
+    private static func addTallPosts(to context: ModelContext) throws {
+        let paragraphs = (0..<400).map { i -> ParsedParagraph in
+            let count = i % 3 == 1 ? 16 + i % 7 : 1 + i % 5
+            let text = (0..<count).map { sentences[(i + $0 * 3) % sentences.count] }.joined(separator: " ")
+            return ParsedParagraph(text: "\(i + 1). " + text, chapter: "Chapter \(i / 100 + 1)")
+        }
+        let parsed = ParsedBook(title: tallPostsTitle, author: "Cy Moor", format: .epub, paragraphs: paragraphs, passagesOnly: false, note: nil)
+        let segmented = Segmenter.segment(parsed.paragraphs)
+        let id = try BookWriter.write(parsed: parsed, segmented: segmented, into: context)
+        let descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == id })
+        try context.fetch(descriptor).first?.positionOffset = segmented.paragraphs[200].charStart
+        try context.save()
+    }
+
     private static func addLargeLibrary(to context: ModelContext, covers: URL) throws {
+        var ids: [UUID] = []
+        defer {
+            if ProcessInfo.processInfo.arguments.contains(largeReadingListArgument) {
+                let sets = stride(from: 0, to: ids.count, by: 40).map { ReadingSet(bookIDs: Array(ids[$0..<min($0 + 40, ids.count)])) }
+                UserDefaults.standard.set(try? JSONEncoder().encode(sets), forKey: ReadingListStore.key)
+            }
+        }
         for n in 0...largeLibraryCount {
             let isLong = n == largeLibraryCount
             let count = isLong ? 1500 : 30 + n % 40
@@ -142,6 +176,7 @@ enum UITestSupport {
             )
             let segmented = Segmenter.segment(parsed.paragraphs)
             let id = try BookWriter.write(parsed: parsed, segmented: segmented, into: context)
+            ids.append(id)
             if let cover = coverJPEG(hue: CGFloat(n % 24) / 24) {
                 _ = CoverStore.save(cover, bookID: id, in: covers)
             }

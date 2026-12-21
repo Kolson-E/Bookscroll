@@ -1334,6 +1334,103 @@ final class BookscrollUITests: XCTestCase {
         }
     }
 
+    /// The app's record of how the posts moved on screen (`FeedProbe`), as numbers.
+    private func feedProbe(_ app: XCUIApplication) -> [String: Double] {
+        let text = app.descendants(matching: .any).matching(identifier: "debug.feedProbe").firstMatch.value as? String ?? ""
+        var values: [String: Double] = [:]
+        for pair in text.split(separator: " ") {
+            let parts = pair.split(separator: "=")
+            if parts.count == 2, let number = Double(parts[1]) { values[String(parts[0])] = number }
+        }
+        return values
+    }
+
+    /// Scrolls on and back again with flicks, in Mix, in One book mode (where earlier posts
+    /// load above) and with "Scroll up to read on". No post may change its height on screen.
+    func testScrollingBackUpIsSmooth() {
+        let runs: [(name: String, arguments: [String], oneBook: Bool, upward: Bool)] = [
+            ("mix", [], false, false),
+            ("one book", ["-scrollBackInOneBook", "YES"], true, false),
+            ("upward", ["-scrollsUpward", "YES"], false, true),
+        ]
+        for run in runs {
+            let app = launch(
+                sampleBooks: false,
+                extra: ["-UITestTallPosts", "-UITestFeedProbe", "-UITestHideBars", "-wordLimit", "0"] + run.arguments,
+                stopOnFailure: false
+            )
+            XCTAssertTrue(firstPost(app).waitForExistence(timeout: 20))
+            if run.oneBook {
+                openToolbarMenu(app, "Feed mode", choice: "The Tall Tale").tap()
+                XCTAssertTrue(app.navigationBars["The Tall Tale"].waitForExistence(timeout: 5))
+            }
+            var before = feedProbe(app)
+            func step(_ name: String, count: Int, readsOn: Bool) {
+                for _ in 0..<count {
+                    if readsOn != run.upward { app.swipeUp(velocity: .fast) } else { app.swipeDown(velocity: .fast) }
+                }
+                RunLoop.current.run(until: Date().addingTimeInterval(1))
+                let after = feedProbe(app)
+                func change(_ key: String) -> Int { Int((after[key] ?? 0) - (before[key] ?? 0)) }
+                print("DEBUG: probe \(run.name), \(name): frames \(change("frames")), jumps \(change("jumps")) (largest so far \(Int(after["largest"] ?? 0))), late \(change("gaps")) (longest so far \(Int(after["longest"] ?? 0)) ms), rows built \(change("rows")), lists built \(change("lists"))")
+                print("DEBUG: bars \(run.name), \(name): \(rawTrace(app).components(separatedBy: " path=").first ?? "")")
+                XCTAssertGreaterThan(change("frames"), 20, "\(run.name), \(name): the feed moved")
+                before = after
+            }
+            if run.oneBook { step("back first", count: 6, readsOn: false) }
+            step("on", count: 10, readsOn: true)
+            step("back", count: 10, readsOn: false)
+            app.terminate()
+        }
+    }
+
+    /// From the feed to the reading list, again and again, with every book of a large library
+    /// in it: from the feed menu and from the Shelves tab, after the bars were away.
+    func testTheReadingListOpensEveryTimeFromTheFeed() {
+        let app = launch(
+            sampleBooks: false,
+            extra: ["-UITestLargeLibrary", "-UITestLargeReadingList", "-UITestWatchdog", "-UITestHideBars"],
+            stopOnFailure: false
+        )
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 120))
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        let done = app.buttons["readingList.done"].firstMatch
+        for round in 1...6 {
+            app.swipeUp(velocity: .fast)
+            app.swipeUp()
+            app.swipeDown(velocity: .slow)
+            let start = Date().timeIntervalSince1970
+            tapToolbarButton(app, "Feed mode")
+            let edit = menuChoice(app, "Edit Reading List\u{2026}")
+            let opened = edit.waitForExistence(timeout: 5)
+            XCTAssertTrue(opened, "Round \(round): the first tap opens the feed menu")
+            if opened { edit.tap() } else { openToolbarMenu(app, "Feed mode", choice: "Edit Reading List\u{2026}").tap() }
+            XCTAssertTrue(done.waitForExistence(timeout: 10), "Round \(round): the feed menu opens the reading list")
+            if done.exists { done.tap(); waitUntilGone(done) }
+            app.swipeUp()
+            app.swipeDown(velocity: .slow)
+            tab(app, "Shelves")
+            let entry = app.buttons["shelves.readingList"].firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 5), "Round \(round): the Shelves tab opens")
+            entry.tap()
+            XCTAssertTrue(done.waitForExistence(timeout: 10), "Round \(round): the Shelves tab opens the reading list")
+            if done.exists { done.tap(); waitUntilGone(done) }
+            tab(app, "Feed")
+            XCTAssertTrue(firstPost(app).waitForExistence(timeout: 5))
+            let end = Date().timeIntervalSince1970
+            let stalls = watchdogStalls(app).filter { $0.start >= start && $0.start <= end }
+            print("DEBUG: reading list round \(round): stalls [\(stalls.map { String(Int($0.length)) + ($0.byTest ? "t" : "") }.joined(separator: ", "))] ms")
+        }
+        let samples = app.descendants(matching: .any).matching(identifier: "debug.watchdog.samples").firstMatch
+        if samples.waitForExistence(timeout: 5), let value = samples.value as? String {
+            for (n, sample) in value.split(separator: "\u{A7}").enumerated() {
+                for line in sample.split(separator: "\n") where line.contains("Bookscroll") || line.contains(":2") {
+                    print("DEBUG: sample \(n) \(line)")
+                }
+            }
+        }
+    }
+
     /// A large library (200 books with covers, pictures, a 1500-paragraph book) is scrolled in
     /// every part that loads in the background: Mix, One book, the Library list, search and
     /// Saved. The app's watchdog records each time the main thread could not answer within

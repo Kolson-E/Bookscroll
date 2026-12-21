@@ -184,6 +184,7 @@ struct FeedView: View {
         // row the right way up, so the list runs upward and its logic (paging, places,
         // reading stats) stays the same.
         let upward = AppSettings.shared.scrollsUpward
+        let _ = FeedBuildCount.list()
         return ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(feed.posts) { post in
@@ -196,6 +197,7 @@ struct FeedView: View {
                         showsResumeLine: post.id == feed.resumeLineID,
                         upward: upward
                     )
+                    .feedProbed(post.id)
                     .flippedVertically(upward)
                     .onAppear { feed.postAppeared(post.id) }
                     // Reading stats: how long the post is on screen (see `ReadingExposure`).
