@@ -350,8 +350,10 @@ final class FeedEngine {
             earlier = batch.flatMap { PostPiece.pieces(of: $0, limit: limit, splitter: splitter) } + earlier
             upper = from
         }
+        // Only posts that are in the list now are left out. Posts above the reader's place also
+        // count as shown, and after a refresh the feed must be able to show them again.
         let pieces = earlier.suffix(count).filter {
-            !emittedIDs.contains(FeedPost.makeID(bookID: bookID, style: $0.segment.style, index: $0.segment.index, part: $0.part, partCount: $0.partCount))
+            positionByID[FeedPost.makeID(bookID: bookID, style: $0.segment.style, index: $0.segment.index, part: $0.part, partCount: $0.partCount)] == nil
         }
         guard let earliest = pieces.first else { return 0 }
 

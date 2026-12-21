@@ -28,6 +28,8 @@ final class FeedProbe {
     private(set) var longestGap: CFTimeInterval = 0
     private(set) var rows = 0
     private(set) var lists = 0
+    /// The last jumps: rows and lists built by then, and the place and height of each post before and after.
+    private(set) var jumpLog: [String] = []
 
     static func rowBuilt() { if isRequested { shared.rows += 1 } }
     static func listBuilt() { if isRequested { shared.lists += 1 } }
@@ -48,9 +50,11 @@ final class FeedProbe {
     @objc private func frame(_ link: CADisplayLink) {
         let height = UIScreen.main.bounds.height
         var shifts: [CGFloat] = []
+        var moved: [String] = []
         for (id, now) in tops {
             guard let before = lastTops[id], before.maxY > 0, before.minY < height, now.maxY > 0, now.minY < height else { continue }
             shifts.append(now.minY - before.minY)
+            moved.append("\(id.split(separator: "|").last ?? ""):\(Int(before.minY))>\(Int(now.minY))h\(Int(before.height))>\(Int(now.height))")
         }
         lastTops = tops
         let interval = link.timestamp - lastTimestamp
@@ -59,6 +63,7 @@ final class FeedProbe {
         frames += 1
         if most - least > 1 {
             jumps += 1
+            jumpLog = (jumpLog + ["\(rows)/\(lists)[" + moved.sorted().joined(separator: ",") + "]"]).suffix(6)
             largestJump = max(largestJump, most - least)
         }
         if interval > link.duration * 1.5 {
@@ -68,7 +73,7 @@ final class FeedProbe {
     }
 
     var report: String {
-        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists)"
+        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists) log=\(jumpLog.joined(separator: ";"))"
     }
 }
 

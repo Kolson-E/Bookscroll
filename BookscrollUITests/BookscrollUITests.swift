@@ -708,6 +708,34 @@ final class BookscrollUITests: XCTestCase {
         waitUntilGone(continueButton)
     }
 
+    /// The feed answers each time the picture viewer closes, again and again.
+    func testTheFeedAnswersEachTimeAPictureCloses() {
+        let app = launch(sampleBooks: true, extra: ["-UITestSampleImages", "-UITestWatchdog"], stopOnFailure: false)
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15))
+        let picture = app.descendants(matching: .any)["post.image"].firstMatch
+        for _ in 0..<10 where !(picture.exists && picture.isHittable) { drag(app, by: 200) }
+        let viewer = app.descendants(matching: .any)["imageViewer.image"].firstMatch
+        for round in 1...10 {
+            if !picture.isHittable { drag(app, by: -120) }
+            picture.tap()
+            XCTAssertTrue(viewer.waitForExistence(timeout: 5), "Round \(round): the picture opens")
+            let start = Date()
+            if round.isMultiple(of: 2) { viewer.swipeUp(velocity: .fast) } else { viewer.swipeDown(velocity: .fast) }
+            waitUntilGone(viewer)
+            let gone = Date()
+            let back = firstPost(app).waitForExistence(timeout: 5)
+            print(String(format: "DEBUG: picture round %d: gone after %.1f s, feed after %.1f s", round, gone.timeIntervalSince(start), Date().timeIntervalSince(gone)))
+            if !back {
+                for line in app.debugDescription.split(separator: "\n").prefix(60) { print("DEBUG: picture tree \(line.prefix(180))") }
+                let stalls = watchdogStalls(app).filter { $0.start >= start.timeIntervalSince1970 }
+                print("DEBUG: picture stalls \(stalls.map { Int($0.length) })")
+            }
+            XCTAssertTrue(back, "Round \(round): the feed is back")
+        }
+        tab(app, "Library")
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5), "The tabs answer")
+    }
+
     private func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval = 3) -> Bool {
         let predicate = NSPredicate(format: "label == %@", label)
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: timeout) == .completed
@@ -1373,6 +1401,10 @@ final class BookscrollUITests: XCTestCase {
                 let after = feedProbe(app)
                 func change(_ key: String) -> Int { Int((after[key] ?? 0) - (before[key] ?? 0)) }
                 print("DEBUG: probe \(run.name), \(name): frames \(change("frames")), jumps \(change("jumps")) (largest so far \(Int(after["largest"] ?? 0))), late \(change("gaps")) (longest so far \(Int(after["longest"] ?? 0)) ms), rows built \(change("rows")), lists built \(change("lists"))")
+                if (after["jumps"] ?? 0) > 0 {
+                    let text = app.descendants(matching: .any).matching(identifier: "debug.feedProbe").firstMatch.value as? String ?? ""
+                    print("DEBUG: probe \(run.name), \(name): log \(text.components(separatedBy: " log=").last ?? "")")
+                }
                 print("DEBUG: bars \(run.name), \(name): \(rawTrace(app).components(separatedBy: " path=").first ?? "")")
                 XCTAssertGreaterThan(change("frames"), 20, "\(run.name), \(name): the feed moved")
                 XCTAssertEqual(change("jumps"), 0, "\(run.name), \(name): no post changed its height on screen")

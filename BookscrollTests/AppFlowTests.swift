@@ -288,7 +288,7 @@ final class AppFlowTests: XCTestCase {
         let place = try XCTUnwrap(app.store.segments(book: book, style: .paragraph, from: 300, limit: 1).first)
         app.store.setPosition(bookID: ids[0], offset: place.charStart)
         app.feed.scrollsBack = { true }
-        app.feed.configure(style: .paragraph, mode: .mix)
+        app.feed.reloadFromLibrary()
         let first = app.feed.posts.first?.id
         app.feed.configure(style: .paragraph, mode: .single(ids[0]))
         XCTAssertEqual(app.feed.posts.first?.id, first, "The same post is at the top")
