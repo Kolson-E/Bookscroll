@@ -64,6 +64,8 @@ final class FeedViewModel {
     /// Posts put above the list at a time: more than one flick passes.
     static let earlierPageSize = 60
     static let earlierStillTime: TimeInterval = 0.15
+    /// Time for a list that was just built to come on screen, before posts go above it.
+    static let earlierStartDelay: TimeInterval = 0.1
     @ObservationIgnored private var earlierTask: Task<Void, Never>?
     /// One book and plan mode: the chapters of the top post's book, for the chapter under the title.
     private(set) var chapterTable: [ChapterEntry] = []
@@ -169,11 +171,9 @@ final class FeedViewModel {
 
     /// Loads earlier posts as soon as the feed stands still, long before the reader comes to
     /// the first post. Posts put above the list in the middle of a flick make it stutter.
-    /// `delay`: waits at least this long, so a list that was just built is on screen first.
-    private func loadEarlierWhenStill(after delay: TimeInterval = 0) {
+    private func loadEarlierWhenStill() {
         guard mode.readsInOrder, earlierTask == nil, engine?.hasEarlierPosts == true else { return }
         earlierTask = Task { @MainActor [weak self] in
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             while let self, !Task.isCancelled {
                 let still = self.now() - self.lastMotion
                 if still >= Self.earlierStillTime { break }
@@ -185,12 +185,21 @@ final class FeedViewModel {
         }
     }
 
-    /// The list starts at a new place: gets the posts before it ready and puts them above the
-    /// list. A first post that was already on screen (Mix and One book mode can start with the
-    /// same one, and so does a refresh) does not appear again, so `postAppeared` does not do it.
+    /// The list starts at a new place: gets the posts before it ready and, once the list is on
+    /// screen, puts them above it. A first post that was already on screen (Mix and One book
+    /// mode can start with the same one, and so does a refresh) does not appear again, so
+    /// `postAppeared` does not do it. This does not wait for the feed to stand still: at its
+    /// first post it cannot scroll up, and quick flicks there keep it bouncing all the time.
     private func startEarlier() {
         prepareEarlier()
-        loadEarlierWhenStill(after: Self.earlierStillTime)
+        guard mode.readsInOrder, engine?.hasEarlierPosts == true else { return }
+        earlierTask?.cancel()
+        earlierTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.earlierStartDelay))
+            guard let self, !Task.isCancelled else { return }
+            self.earlierTask = nil
+            self.loadEarlier()
+        }
     }
 
     /// Reads the posts before the first one in the background (see `loadEarlier`).

@@ -303,6 +303,21 @@ final class AppFlowTests: XCTestCase {
         try await waitForEarlier()
     }
 
+    /// Quick flicks at the first post keep the feed bouncing: the posts before it load anyway.
+    func testEarlierPostsLoadWhileTheFeedBouncesAtItsStart() async throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 400)])
+        let book = try XCTUnwrap(app.store.feedBook(id: ids[0]))
+        let place = try XCTUnwrap(app.store.segments(book: book, style: .paragraph, from: 300, limit: 1).first)
+        app.store.setPosition(bookID: ids[0], offset: place.charStart)
+        app.feed.scrollsBack = { true }
+        app.feed.configure(style: .paragraph, mode: .single(ids[0]))
+        for n in 0..<150 where app.feed.posts.first?.segment.index == 300 {
+            app.feed.feedScrolled(to: CGFloat(-n))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(app.feed.posts.first?.segment.index, 300 - FeedViewModel.earlierPageSize)
+    }
+
     /// A pull at the top of a book shows what comes before; it does not start the feed again
     /// while there is more above.
     func testAPullAtTheTopOfABookLoadsEarlierPosts() throws {

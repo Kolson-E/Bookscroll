@@ -1379,6 +1379,7 @@ final class BookscrollUITests: XCTestCase {
         let runs: [(name: String, arguments: [String], oneBook: Bool, upward: Bool)] = [
             ("mix", [], false, false),
             ("one book", ["-scrollBackInOneBook", "YES"], true, false),
+            ("one book again", ["-scrollBackInOneBook", "YES"], true, false),
             ("upward", ["-scrollsUpward", "YES"], false, true),
         ]
         for run in runs {
@@ -1426,9 +1427,10 @@ final class BookscrollUITests: XCTestCase {
                         XCTAssertTrue(app.navigationBars["The Tall Tale"].waitForExistence(timeout: 5))
                         before = feedProbe(app)
                     }
-                    let built = before["rows"] ?? 0
+                    let moved = before["frames"] ?? 0
                     step("back first \(n)", count: 6, readsOn: false)
-                    XCTAssertGreaterThan((before["rows"] ?? 0) - built, 5, "Earlier posts came on screen (\(n))")
+                    // Six flicks that only bounce at the first post move it for about 225 frames.
+                    XCTAssertGreaterThan((before["frames"] ?? 0) - moved, 400, "\(run.name) \(n): earlier posts came on screen")
                 }
             }
             step("on", count: 10, readsOn: true)
