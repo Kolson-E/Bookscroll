@@ -280,6 +280,29 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(indexes, Array((indexes.first ?? 0)...(indexes.last ?? 0)))
     }
 
+    /// Mix and One book mode can start with the same post. Its row is on screen already, so it
+    /// does not appear again; the posts before it load all the same, also after a refresh.
+    func testEarlierPostsLoadWhenTheFirstPostWasAlreadyOnScreen() async throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 400)])
+        let book = try XCTUnwrap(app.store.feedBook(id: ids[0]))
+        let place = try XCTUnwrap(app.store.segments(book: book, style: .paragraph, from: 300, limit: 1).first)
+        app.store.setPosition(bookID: ids[0], offset: place.charStart)
+        app.feed.scrollsBack = { true }
+        app.feed.configure(style: .paragraph, mode: .mix)
+        let first = app.feed.posts.first?.id
+        app.feed.configure(style: .paragraph, mode: .single(ids[0]))
+        XCTAssertEqual(app.feed.posts.first?.id, first, "The same post is at the top")
+        func waitForEarlier() async throws {
+            for _ in 0..<100 where app.feed.posts.first?.segment.index == 300 { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(app.feed.posts.first?.segment.index, 300 - FeedViewModel.earlierPageSize)
+            XCTAssertEqual(app.feed.scrolledID, first, "The place on screen stays")
+        }
+        try await waitForEarlier()
+        app.feed.refresh()
+        XCTAssertEqual(app.feed.posts.first?.id, first)
+        try await waitForEarlier()
+    }
+
     /// A sheet's flag that stayed on after its sheet could not show must not make the next
     /// taps do nothing.
     func testTheReadingListOpensAfterASheetThatNeverShowed() async throws {

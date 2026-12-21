@@ -169,9 +169,11 @@ final class FeedViewModel {
 
     /// Loads earlier posts as soon as the feed stands still, long before the reader comes to
     /// the first post. Posts put above the list in the middle of a flick make it stutter.
-    private func loadEarlierWhenStill() {
+    /// `delay`: waits at least this long, so a list that was just built is on screen first.
+    private func loadEarlierWhenStill(after delay: TimeInterval = 0) {
         guard mode.readsInOrder, earlierTask == nil, engine?.hasEarlierPosts == true else { return }
         earlierTask = Task { @MainActor [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             while let self, !Task.isCancelled {
                 let still = self.now() - self.lastMotion
                 if still >= Self.earlierStillTime { break }
@@ -181,6 +183,14 @@ final class FeedViewModel {
             self.earlierTask = nil
             self.loadEarlier()
         }
+    }
+
+    /// The list starts at a new place: gets the posts before it ready and puts them above the
+    /// list. A first post that was already on screen (Mix and One book mode can start with the
+    /// same one, and so does a refresh) does not appear again, so `postAppeared` does not do it.
+    private func startEarlier() {
+        prepareEarlier()
+        loadEarlierWhenStill(after: Self.earlierStillTime)
     }
 
     /// Reads the posts before the first one in the background (see `loadEarlier`).
@@ -199,6 +209,8 @@ final class FeedViewModel {
         let top = scrolledID
         let added = engine.loadEarlier(Self.earlierPageSize, withinChapter: !wholeBook)
         guard added > 0 else { return }
+        // This load is the one a waiting task was for.
+        cancelEarlier()
         sync(new: engine.posts[..<added])
         scrolledID = top
         prepareEarlier()
@@ -330,7 +342,7 @@ final class FeedViewModel {
         engine.refresh(seed: UInt64.random(in: .min ... .max))
         sync()
         scrolledID = posts.first?.id
-        prepareEarlier()
+        startEarlier()
     }
 
     private func cancelEarlier() {
@@ -392,7 +404,7 @@ final class FeedViewModel {
         engine.refresh(seed: UInt64.random(in: .min ... .max), leadingBook: bookID)
         sync()
         scrolledID = posts.first?.id
-        prepareEarlier()
+        startEarlier()
     }
 
     /// Starts the feed again from the places stored in the library (after a restore).
@@ -434,7 +446,7 @@ final class FeedViewModel {
         scrolledID = posts.first?.id
         chapterTableBookID = nil
         updateChapterTable()
-        prepareEarlier()
+        startEarlier()
     }
 
     /// Shows the engine's posts. `new`: the posts just added; nil looks for them in the list.

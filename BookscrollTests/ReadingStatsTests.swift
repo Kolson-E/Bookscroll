@@ -20,6 +20,22 @@ final class ReadingStatsTests: XCTestCase {
         ReadingStats(fileURL: fileURL, calendar: calendar)
     }
 
+    /// A stats file that cannot be read is kept aside, not written over by the next save.
+    func testADamagedFileIsKept() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("ReadingStats.json")
+        let damaged = Data("[{\"day\": \"2026-".utf8)
+        try damaged.write(to: file)
+        let stats = makeStats(fileURL: file)
+        XCTAssertTrue(stats.days.isEmpty)
+        stats.record(characters: 600, at: date())
+        stats.save()
+        XCTAssertEqual(try Data(contentsOf: ReadingStats.keptURL(for: file)), damaged)
+        XCTAssertEqual(makeStats(fileURL: file).days.count, 1, "New reading is saved as usual")
+    }
+
     func testTimeCountsOnlyBetweenStepsWithShortGaps() {
         let stats = makeStats()
         stats.record(characters: 600, at: date())

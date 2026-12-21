@@ -74,12 +74,23 @@ final class ReadingStats {
         URL.applicationSupportDirectory.appendingPathComponent("ReadingStats.json")
     }
 
+    /// Where a stats file that could not be read is kept.
+    nonisolated static func keptURL(for fileURL: URL) -> URL {
+        fileURL.deletingPathExtension().appendingPathExtension("damaged.json")
+    }
+
     /// `fileURL` nil keeps the stats in memory only (tests, UI tests).
     init(fileURL: URL? = ReadingStats.defaultURL, calendar: Calendar = .current) {
         self.fileURL = fileURL
         self.calendar = calendar
-        if let fileURL, let data = try? Data(contentsOf: fileURL) {
-            days = ((try? JSONDecoder().decode([Day].self, from: data)) ?? []).sorted { $0.day < $1.day }
+        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        if let data = try? Data(contentsOf: fileURL), let read = try? JSONDecoder().decode([Day].self, from: data) {
+            days = read.sorted { $0.day < $1.day }
+        } else {
+            // The next save would write over a file that cannot be read: keep it aside.
+            let kept = Self.keptURL(for: fileURL)
+            try? FileManager.default.removeItem(at: kept)
+            try? FileManager.default.moveItem(at: fileURL, to: kept)
         }
     }
 

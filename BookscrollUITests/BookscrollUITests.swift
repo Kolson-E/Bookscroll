@@ -1375,9 +1375,21 @@ final class BookscrollUITests: XCTestCase {
                 print("DEBUG: probe \(run.name), \(name): frames \(change("frames")), jumps \(change("jumps")) (largest so far \(Int(after["largest"] ?? 0))), late \(change("gaps")) (longest so far \(Int(after["longest"] ?? 0)) ms), rows built \(change("rows")), lists built \(change("lists"))")
                 print("DEBUG: bars \(run.name), \(name): \(rawTrace(app).components(separatedBy: " path=").first ?? "")")
                 XCTAssertGreaterThan(change("frames"), 20, "\(run.name), \(name): the feed moved")
+                XCTAssertEqual(change("jumps"), 0, "\(run.name), \(name): no post changed its height on screen")
+                // Before the rows were compared, ten flicks back built 1400 to 2100 rows again.
+                XCTAssertLessThan(change("rows"), 400, "\(run.name), \(name): rows are not built again and again")
+                if readsOn {
+                    XCTAssertEqual(barTrace(app)["state"], 1, "\(run.name), \(name): the bars are away while reading on")
+                }
                 before = after
             }
-            if run.oneBook { step("back first", count: 6, readsOn: false) }
+            if run.oneBook {
+                // One book mode starts with the post Mix showed at the top; the posts before it
+                // must still be there to scroll back to.
+                let built = before["rows"] ?? 0
+                step("back first", count: 6, readsOn: false)
+                XCTAssertGreaterThan((before["rows"] ?? 0) - built, 5, "Earlier posts came on screen")
+            }
             step("on", count: 10, readsOn: true)
             step("back", count: 10, readsOn: false)
             app.terminate()
@@ -1420,6 +1432,11 @@ final class BookscrollUITests: XCTestCase {
             let end = Date().timeIntervalSince1970
             let stalls = watchdogStalls(app).filter { $0.start >= start && $0.start <= end }
             print("DEBUG: reading list round \(round): stalls [\(stalls.map { String(Int($0.length)) + ($0.byTest ? "t" : "") }.joined(separator: ", "))] ms")
+            // The first round also builds each screen for the first time. With the library read
+            // again for each row, every round had stalls of 1600 to 2400 ms.
+            if round > 1 {
+                XCTAssertLessThan(stalls.filter { !$0.byTest }.map(\.length).max() ?? 0, 1300, "Round \(round): the app answers")
+            }
         }
         let samples = app.descendants(matching: .any).matching(identifier: "debug.watchdog.samples").firstMatch
         if samples.waitForExistence(timeout: 5), let value = samples.value as? String {
