@@ -483,13 +483,7 @@ struct PostRow: View {
                     ThemedDivider()
                     NextBookHeaderRow(title: post.bookTitle, author: post.bookAuthor)
                 }
-                if showsResumeLine {
-                    ResumeLine()
-                }
             } else {
-                if showsResumeLine {
-                    ResumeLine()
-                }
                 if post.startsBook {
                     NextBookHeaderRow(title: post.bookTitle, author: post.bookAuthor)
                     ThemedDivider()
@@ -503,6 +497,11 @@ struct PostRow: View {
                 // own post. It is fainter than the 3 pt "you were here" bar.
                 ThemedDivider()
             }
+        }
+        // Over the post's own margin: the line comes when earlier posts load, and a line that
+        // took space would push the posts under it down in front of the reader.
+        .overlay(alignment: upward ? .bottom : .top) {
+            if showsResumeLine { ResumeLine() }
         }
         .background(Theme.background)
     }
