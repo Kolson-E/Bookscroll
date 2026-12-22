@@ -683,6 +683,11 @@ The search screen comes in a later phase; this part is the engine.
   earlier posts at a time go above the list when the first post is less than 40 posts away and
   the feed stands still, not in the middle of a flick, and the 120 before them are read in the
   background.
+- **Long sessions keep little text.** Once more than 500 posts above the screen have their text
+  in memory, only the nearest 300 keep it (`FeedViewModel.setPassedTextAside`). The posts stay
+  on the list: taking rows off a `LazyVStack` above the screen moved the posts on the screen by
+  about a screen. When you scroll back, the text is read again in the background before you
+  reach it, and a row that comes on screen has it.
 - **Nothing the feed scrolls to is read on the main thread.** `Feed/SegmentPrefetcher.swift`
   keeps the next posts in memory. They are read in the background, in model contexts of their
   own, with their text already taken out of the compressed book text, so the feed takes its
@@ -693,12 +698,19 @@ The search screen comes in a later phase; this part is the engine.
     opens (up to 800 books), then the next posts of each book when it runs low. With few books
     each book holds more (4 posts each with many books, 12 with 6, 62 with one), because a
     page of 30 posts is made at once.
+  - A reading plan reads the first posts of the books after the one being read, until they hold
+    the next two pages. Several short books in a row do not make the feed wait.
   - Pull to refresh, another shelf or a new set of books keeps the posts already in memory and
     reads only the books whose place moved; a change of post style reads them again.
 - **Nothing is saved during a swipe.** The reading place is saved, the stats file written and
   the Live Activity updated 1.5 s after the feed stops moving (and when the app leaves the
   front), never while a post moves. Before, the first swipe after a pause of 5 s or more saved
-  the library mid-swipe, so it stuttered.
+  the library mid-swipe, so it stuttered. When you go to another tab, the tab shows the new
+  place at once and the library is saved 0.6 s later, when the tab is on screen.
+- **Lists make only the rows on screen.** The reading list made the row of every book before it
+  opened, because a row could also be empty (a book that is not in the library). Now such books
+  are left out first, and `List` makes a row when it comes on screen. Choose Books and the
+  shelf's book list sort the library once, not again at each tick (`SortedLibrary`).
 - **Covers and pictures decode in the background.** Avatars are downsampled to 200 px off the
   main thread and kept in a 60 MB cache; the Library reads ahead the covers of its first 40
   rows, and the feed reads ahead the covers and pictures of each new page. A picture's place
@@ -850,6 +862,8 @@ property is named `passagesOnly` because that is what it means.
 | Reader text: headings, paragraphs and pictures in order, places mapped both ways, a selection across paragraphs as one book range | `ReaderDocumentTests.swift` |
 | Text stored once: an import keeps the text once (compressed) and every post reads byte for byte the same, parts cut at paragraph starts with ranges across them, a post that cannot be rebuilt keeps its text, older books converted byte for byte, an older book that does not match kept as it was, folders of gone books removed only when old, deletion removes the text, a conversion cut short goes on at the next run | `TextStorageTests.swift` |
 | One book mode reads ahead: the next posts read in the background and served from memory byte for byte, the next batch when few are left, other books and modes read from the library, the same feed with and without reading ahead | `SegmentPrefetcherTests.swift` |
+| Long sessions: posts whose text left memory are the same again in every feed mode, with and without the word limit, the list and the place on screen stay, scrolling back reads nothing on the main thread; leaving the feed shows the place at once and saves it once | `LongSessionTests.swift` |
+| Opening costs with up to 1,000 books: the reading list makes only the rows near the screen, Choose Books sorts once, a plan of short books reads ahead, the time to leave the feed (printed) | `OpeningCostTests.swift` |
 | No main-thread reads: Mix with 60 books, a shelf and One book scroll from memory, a rebuilt Mix reads nothing again (the same feed as without reading ahead), Saved, highlights and search read in the background with the same results, the reader opens and pages in the background without gaps | `MainThreadWorkTests.swift` |
 | Settings defaults and storage, the ten fonts (installed, fallback), themes and per-theme brightness, palette and accent contrast at every brightness (WCAG), citation | `AppearanceTests.swift` |
 | Word-limit splitting, Auto limit, resume inside a split paragraph, chapter starts, Mix filters and weights, Jump to, peek | `SplitAndFilterTests.swift` |

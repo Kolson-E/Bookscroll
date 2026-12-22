@@ -7,6 +7,28 @@ protocol SegmentSource: AnyObject {
     func segments(book: FeedBook, style: PostStyle, from index: Int, limit: Int) -> [SegmentRecord]
     /// Index of the segment whose range contains `offset`.
     func indexContaining(offset: Int, book: FeedBook, style: PostStyle) -> Int?
+    /// Single segments of any books, by `SegmentPlace.key`. One that is gone is left out.
+    func segments(at places: [SegmentPlace]) -> [Int64: SegmentRecord]
+}
+
+/// Where one segment is in the library.
+struct SegmentPlace: Sendable {
+    let book: FeedBook
+    let style: PostStyle
+    let index: Int
+
+    /// The segment's indexed key (`Segment.indexKey`).
+    var key: Int64 { SegmentKey.make(ordinal: book.ordinal, style: style, value: index) }
+}
+
+extension SegmentSource {
+    func segments(at places: [SegmentPlace]) -> [Int64: SegmentRecord] {
+        var result: [Int64: SegmentRecord] = [:]
+        for place in places where result[place.key] == nil {
+            result[place.key] = segments(book: place.book, style: place.style, from: place.index, limit: 1).first { $0.index == place.index }
+        }
+        return result
+    }
 }
 
 /// All SwiftData access for the UI. Every query is bounded by a fetch limit and uses the
@@ -157,6 +179,10 @@ final class LibraryStore: SegmentSource {
 
     func segments(book: FeedBook, style: PostStyle, from index: Int, limit: Int) -> [SegmentRecord] {
         SegmentQuery.segments(book: book, style: style, from: index, limit: limit, in: context)
+    }
+
+    func segments(at places: [SegmentPlace]) -> [Int64: SegmentRecord] {
+        SegmentQuery.segments(at: places.map(\.key), in: context)
     }
 
     /// Segments before `index` (exclusive), oldest first.

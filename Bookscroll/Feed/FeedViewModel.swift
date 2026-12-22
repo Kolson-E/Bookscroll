@@ -64,6 +64,19 @@ final class FeedViewModel {
     /// Posts put above the list at a time: more than one flick passes.
     static let earlierPageSize = 60
     static let earlierStillTime: TimeInterval = 0.15
+    /// Long sessions: once more than `asideLimit` posts above the one at the top of the screen
+    /// have their text in memory, only the nearest `keptAbove` keep it. The text is read again
+    /// in the background before the reader scrolls up to it.
+    static var keptAbove = 300
+    static var asideLimit = 500
+    /// The posts whose text is read again around a post that came on screen: before and after it.
+    static let readAgainBefore = 120
+    static let readAgainAfter = 30
+    /// Where on the list the text was read again last.
+    @ObservationIgnored private var readAgainIndex: Int?
+    /// Leaving the feed: the place is saved this long after the other tab came on screen.
+    static let saveDelay: TimeInterval = 0.6
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// Time for a list that was just built to come on screen, before posts go above it.
     static let earlierStartDelay: TimeInterval = 0.1
     @ObservationIgnored private var earlierTask: Task<Void, Never>?
@@ -167,6 +180,7 @@ final class FeedViewModel {
         // well before the end.
         if index >= engine.posts.count - 20 { loadMore() }
         if index < Self.earlierLimit { loadEarlier() } else if index < Self.earlierMargin { loadEarlierWhenStill() }
+        readAgain(around: index)
     }
 
     /// Loads earlier posts as soon as the feed stands still, long before the reader comes to
@@ -223,6 +237,38 @@ final class FeedViewModel {
         sync(new: engine.posts[..<added])
         scrolledID = top
         prepareEarlier()
+    }
+
+    // MARK: Long sessions
+
+    /// Takes the text of the posts far above the screen out of memory (see `keptAbove`), while
+    /// the feed stands still. The list stays as long as it is, so nothing on screen moves.
+    func setPassedTextAside() {
+        guard let engine, let top = scrolledID, now() - lastMotion >= Self.earlierStillTime else { return }
+        let aside = engine.setTextAside(above: top, keeping: Self.keptAbove, limit: Self.asideLimit)
+        guard !aside.isEmpty else { return }
+        readAgainIndex = nil
+        sync(new: [])
+        FeedBuildCount.setAside(aside.count)
+    }
+
+    /// Reads the text of the posts near the one at `index` again in the background, when it
+    /// was taken out of memory.
+    private func readAgain(around index: Int) {
+        guard let engine, engine.posts.indices.contains(index) else { return }
+        if let last = readAgainIndex, abs(last - index) < Self.readAgainAfter { return }
+        let places = engine.placesWithoutText(in: max(0, index - Self.readAgainBefore)..<index + Self.readAgainAfter)
+        guard !places.isEmpty else { return }
+        readAgainIndex = index
+        prefetcher.prepare(at: places)
+    }
+
+    /// The post with its text, for its row.
+    func whole(_ post: FeedPost) -> FeedPost {
+        guard !post.hasText else { return post }
+        let whole = engine?.whole(post) ?? post
+        FeedBuildCount.readAgain(post.id, isBlank: !whole.hasText)
+        return whole
     }
 
     /// Called when the top visible post changes. That post and all posts above it count as shown.
@@ -284,21 +330,42 @@ final class FeedViewModel {
             guard let self else { return }
             self.settleTask = nil
             self.applyPending()
+            self.setPassedTextAside()
         }
     }
 
-    /// Applies what the swipe changed now (the app leaves the front or the feed tab, the feed
-    /// is rebuilt, tests).
+    /// Applies and saves what the swipe changed now (the app leaves the front, the feed is
+    /// rebuilt, tests).
     func settleNow() {
+        if let task = settleTask {
+            task.cancel()
+            settleTask = nil
+            applyPending()
+        } else if saveTask != nil {
+            save()
+        }
+    }
+
+    /// The reader goes to another tab: it shows what the swipe changed at once, and the library
+    /// is saved when the tab is on screen, so the tab does not wait for the disk. `settleNow`
+    /// (the app leaves the front) does not wait.
+    func settleAndSaveLater() {
         guard let task = settleTask else { return }
         task.cancel()
         settleTask = nil
-        applyPending()
+        applyPending(savesLater: true)
+    }
+
+    private func save() {
+        saveTask?.cancel()
+        saveTask = nil
+        store.save()
+        onSettled?()
     }
 
     /// The feed stood still: the places, the stats steps and the finished books of the swipe
     /// go into the library, which is saved.
-    private func applyPending() {
+    private func applyPending(savesLater: Bool = false) {
         if let book = pendingTopBook {
             defaults.set(book.uuidString, forKey: Self.mixTopBookKey)
         }
@@ -311,8 +378,13 @@ final class FeedViewModel {
         }
         for step in reads { onRead?(step.reads, step.readCharacters, step.date) }
         if !finished.isEmpty { onReachedEnd?(finished) }
-        store.save()
-        onSettled?()
+        guard savesLater else { return save() }
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.saveDelay))
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
     }
 
     private func discardPending() {
@@ -472,7 +544,7 @@ final class FeedViewModel {
     /// Shows the engine's posts. `new`: the posts just added; nil looks for them in the list.
     private func sync(new added: ArraySlice<FeedPost>? = nil) {
         guard let engine else { return }
-        let new = (added ?? engine.posts[...]).filter { !preparedIDs.contains($0.id) }
+        let new = (added ?? engine.posts[...]).filter { $0.hasText && !preparedIDs.contains($0.id) }
         posts = engine.posts
         updateTopBook()
         if isAtEnd != engine.isAtEnd { isAtEnd = engine.isAtEnd }

@@ -21,6 +21,9 @@ enum UITestSupport {
     static let largeLibraryLongTitle = "The Long Road"
     /// With the large library: a reading list with every book in it, in sets of 40.
     static let largeReadingListArgument = "-UITestLargeReadingList"
+    /// The feed takes the text of old posts out of memory after 90 posts, not 500: for the test
+    /// of long sessions.
+    static let shortFeedArgument = "-UITestShortFeed"
     /// One book of 400 paragraphs, every third one long enough for "Show more", with the
     /// reader in the middle of it: for the scroll-up test.
     static let tallPostsArgument = "-UITestTallPosts"
@@ -33,6 +36,10 @@ enum UITestSupport {
         guard arguments.contains(inMemoryArgument) else { return nil }
         for key in ["postStyle", "feedMode", "singleBookID", "feedShelfID", FeedModeChoice.chosenBooksKey, ReadingListStore.key, ReadingPlanStore.key, ReadingPlanStore.importsKey, FeedModeChoice.planIDKey, "savedFilter", "savedBookmarkColor", "shareCardStyle", "shareCardTheme", "librarySort", "libraryStatus", "libraryFormat", FeedViewModel.mixTopBookKey, FocusFeed.key] + AppSettings.Key.all + FolderSync.Key.all + BookFinder.Key.all {
             UserDefaults.standard.removeObject(forKey: key)
+        }
+        if arguments.contains(shortFeedArgument) {
+            FeedViewModel.keptAbove = 60
+            FeedViewModel.asideLimit = 90
         }
         // Book pictures go to an empty temporary folder.
         let images = FileManager.default.temporaryDirectory.appendingPathComponent("UITestBookImages", isDirectory: true)

@@ -32,20 +32,18 @@ struct ChooseFeedBooksSheet: View {
     @State private var loaded = false
     @State private var isNamingShelf = false
 
-    private var library: [Book] {
-        LibraryArrangement.arrange(app.store.allBooks(), sort: .title)
-    }
+    @State private var sorted = SortedLibrary()
 
-    private var shown: [Book] {
+    private func shown(in library: [SortedLibrary.Item]) -> [SortedLibrary.Item] {
         let words = query.split(separator: " ").map(String.init)
         guard !words.isEmpty else { return library }
-        return library.filter { book in
-            words.allSatisfy { book.title.localizedStandardContains($0) || book.author.localizedStandardContains($0) }
+        return library.filter { item in
+            words.allSatisfy { item.book.title.localizedStandardContains($0) || item.book.author.localizedStandardContains($0) }
         }
     }
 
     /// Chosen ids: the books chosen before keep their order, then new ones in library order.
-    private var chosen: [UUID] {
+    private func chosen(in library: [SortedLibrary.Item]) -> [UUID] {
         let kept = initial.filter { selected.contains($0) }
         let keptSet = Set(kept)
         return kept + library.map(\.id).filter { selected.contains($0) && !keptSet.contains($0) }
@@ -70,11 +68,15 @@ struct ChooseFeedBooksSheet: View {
     }
 
     var body: some View {
+        // Worked out once each time the sheet is drawn.
+        let library = sorted.items(app.store.allBooks(), version: app.libraryVersion)
+        let shown = self.shown(in: library)
+        let chosen = self.chosen(in: library)
         NavigationStack {
             List {
                 Section {
-                    ForEach(shown) { book in
-                        row(book)
+                    ForEach(shown) { item in
+                        row(item)
                     }
                 } footer: {
                     Text(footerText)
@@ -94,8 +96,8 @@ struct ChooseFeedBooksSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .themedNavigationBar()
-            .toolbar { toolbar }
-            .safeAreaInset(edge: .bottom) { bottomBar }
+            .toolbar { toolbar(shown: shown) }
+            .safeAreaInset(edge: .bottom) { bottomBar(chosen: chosen) }
             .nameSheet(
                 isPresented: $isNamingShelf,
                 title: String(localized: "Save as Shelf"),
@@ -116,10 +118,12 @@ struct ChooseFeedBooksSheet: View {
         }
     }
 
-    private func row(_ book: Book) -> some View {
-        let isOn = selected.contains(book.id)
+    private func row(_ item: SortedLibrary.Item) -> some View {
+        let book = item.book
+        let isOn = selected.contains(item.id)
+        let note = self.note(item.id)
         return Button {
-            if isOn { selected.remove(book.id) } else { selected.insert(book.id) }
+            if isOn { selected.remove(item.id) } else { selected.insert(item.id) }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
@@ -127,7 +131,7 @@ struct ChooseFeedBooksSheet: View {
                     .foregroundStyle(isOn ? Theme.accent : Theme.secondaryText)
                 VStack(alignment: .leading, spacing: 0) {
                     ShelfBookRow(book: book)
-                    if let note = note(book.id) {
+                    if let note {
                         Text(note)
                             .font(.caption)
                             .foregroundStyle(Theme.secondaryText)
@@ -139,13 +143,13 @@ struct ChooseFeedBooksSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(note(book.id).map { "\(book.title), by \(book.author). \($0)" } ?? "\(book.title), by \(book.author)")
+        .accessibilityLabel(note.map { "\(book.title), by \(book.author). \($0)" } ?? "\(book.title), by \(book.author)")
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("choose.book")
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private func toolbar(shown: [SortedLibrary.Item]) -> some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button("Cancel") { dismiss() }
         }
@@ -165,7 +169,7 @@ struct ChooseFeedBooksSheet: View {
     }
 
     @ViewBuilder
-    private var bottomBar: some View {
+    private func bottomBar(chosen: [UUID]) -> some View {
         if !chosen.isEmpty {
             HStack(spacing: 12) {
                 if chosen.count > 1 && purpose == .feed {
