@@ -10,8 +10,9 @@ import UIKit
 /// - `jumps`: frames in which posts on screen moved by different amounts, so one of them grew
 ///   or shrank under the reader's eyes. In a plain scroll every post moves by the same amount.
 /// - `gaps`: frames that came late while the feed moved.
-/// - `dropped`: posts a long session took off the top of the list; `dropShift`: the most a post
-///   on screen moved when that happened, in points; `restored`: posts put back.
+/// - `aside`: posts whose text a long session took out of memory; `asideShift`: the most a post
+///   on screen moved in the second after that, in points, and `asideFrames` in how many frames
+///   that was measured; `again`: posts built again from the library; `blank`: posts without text.
 /// - `rows`, `lists`: how many times a post row and the feed's list were built again.
 @MainActor
 final class FeedProbe {
@@ -30,15 +31,16 @@ final class FeedProbe {
     private(set) var longestGap: CFTimeInterval = 0
     private(set) var rows = 0
     private(set) var lists = 0
-    private(set) var dropped = 0
-    private(set) var dropShift: CGFloat = 0
-    private(set) var restored = 0
-    /// Frames in which `dropShift` was measured.
-    private(set) var dropFrames = 0
-    private var dropBefore: [String: CGRect] = [:]
-    private var dropStart: CFTimeInterval = 0
-    private var lastDropShift: CGFloat = 0
-    private var dropLog: [String] = []
+    private(set) var aside = 0
+    private(set) var asideShift: CGFloat = 0
+    private var again: Set<String> = []
+    private(set) var blank = 0
+    /// Frames in which `asideShift` was measured.
+    private(set) var asideFrames = 0
+    private var asideBefore: [String: CGRect] = [:]
+    private var asideStart: CFTimeInterval = 0
+    private var lastAsideShift: CGFloat = 0
+    private var asideLog: [String] = []
     /// The feed's scroll view (`ScrollMotionView` sets it).
     weak var scrollView: UIScrollView?
     /// The last jumps: rows and lists built by then, and the place and height of each post before and after.
@@ -47,48 +49,52 @@ final class FeedProbe {
     static func rowBuilt() { if isRequested { shared.rows += 1 } }
     static func listBuilt() { if isRequested { shared.lists += 1 } }
 
-    static func postsRestored(_ count: Int) { if isRequested { shared.restored += count } }
-
-    static func postsDropped(_ count: Int) {
+    static func postReadAgain(_ id: String, isBlank: Bool) {
         guard isRequested else { return }
-        shared.dropped += count
-        // Where the posts on screen are now. `watchDrop` follows them while the shorter list is drawn.
+        shared.again.insert(id)
+        if isBlank { shared.blank += 1 }
+    }
+
+    static func textSetAside(_ count: Int) {
+        guard isRequested else { return }
+        shared.aside += count
+        // Where the posts on screen are now. `watchAside` follows them while the list is drawn again.
         let height = UIScreen.main.bounds.height
-        shared.dropStart = CACurrentMediaTime()
-        shared.dropBefore = shared.tops.filter { $0.value.maxY > 0 && $0.value.minY < height }
-        shared.noteDrop("start")
+        shared.asideStart = CACurrentMediaTime()
+        shared.asideBefore = shared.tops.filter { $0.value.maxY > 0 && $0.value.minY < height }
+        shared.noteAside("start")
     }
 
     /// One second long, or until the reader touches the feed: from then on the posts move
     /// because the finger moves them.
-    private func watchDrop() {
-        guard !dropBefore.isEmpty else { return }
-        guard CACurrentMediaTime() - dropStart < 1 else { return endDrop("end") }
-        guard scrollView?.isTracking != true, scrollView?.isDragging != true else { return endDrop("touch") }
-        dropFrames += 1
+    private func watchAside() {
+        guard !asideBefore.isEmpty else { return }
+        guard CACurrentMediaTime() - asideStart < 1 else { return endAside("end") }
+        guard scrollView?.isTracking != true, scrollView?.isDragging != true else { return endAside("touch") }
+        asideFrames += 1
         var most: CGFloat = 0
-        for (id, frame) in dropBefore {
+        for (id, frame) in asideBefore {
             // A post that is gone from the list moved at least by the screen.
             most = max(most, tops[id].map { abs($0.minY - frame.minY) } ?? UIScreen.main.bounds.height)
         }
-        if abs(most - lastDropShift) > 0.5 {
-            lastDropShift = most
-            noteDrop("moved\(Int(most))")
+        if abs(most - lastAsideShift) > 0.5 {
+            lastAsideShift = most
+            noteAside("moved\(Int(most))")
         }
-        dropShift = max(dropShift, most)
+        asideShift = max(asideShift, most)
     }
 
-    private func endDrop(_ reason: String) {
-        noteDrop(reason)
-        dropBefore = [:]
-        lastDropShift = 0
+    private func endAside(_ reason: String) {
+        noteAside(reason)
+        asideBefore = [:]
+        lastAsideShift = 0
     }
 
-    /// What happened, when (ms after the drop), the scroll offset and the height of the list.
-    private func noteDrop(_ what: String) {
-        let time = Int((CACurrentMediaTime() - dropStart) * 1000)
+    /// What happened, when (ms after the text left), the scroll offset and the height of the list.
+    private func noteAside(_ what: String) {
+        let time = Int((CACurrentMediaTime() - asideStart) * 1000)
         let offset = Int(scrollView?.contentOffset.y ?? -1), height = Int(scrollView?.contentSize.height ?? -1)
-        dropLog = (dropLog + ["\(what)@\(time):\(offset)/\(height)"]).suffix(12)
+        asideLog = (asideLog + ["\(what)@\(time):\(offset)/\(height)"]).suffix(12)
     }
 
     func place(_ id: String, _ frame: CGRect) {
@@ -105,7 +111,7 @@ final class FeedProbe {
     }
 
     @objc private func frame(_ link: CADisplayLink) {
-        watchDrop()
+        watchAside()
         let height = UIScreen.main.bounds.height
         var shifts: [CGFloat] = []
         var moved: [String] = []
@@ -131,7 +137,7 @@ final class FeedProbe {
     }
 
     var report: String {
-        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists) dropped=\(dropped) dropShift=\(Int(dropShift.rounded())) restored=\(restored) dropFrames=\(dropFrames) dropLog=\(dropLog.joined(separator: ",")) log=\(jumpLog.joined(separator: ";"))"
+        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists) aside=\(aside) asideShift=\(Int(asideShift.rounded())) again=\(again.count) blank=\(blank) asideFrames=\(asideFrames) asideLog=\(asideLog.joined(separator: ",")) log=\(jumpLog.joined(separator: ";"))"
     }
 }
 
@@ -209,15 +215,15 @@ enum FeedBuildCount {
         #endif
     }
 
-    @inline(__always) static func dropped(_ count: Int) {
+    @inline(__always) static func setAside(_ count: Int) {
         #if DEBUG
-        FeedProbe.postsDropped(count)
+        FeedProbe.textSetAside(count)
         #endif
     }
 
-    @inline(__always) static func restored(_ count: Int) {
+    @inline(__always) static func readAgain(_ id: String, isBlank: Bool) {
         #if DEBUG
-        FeedProbe.postsRestored(count)
+        FeedProbe.postReadAgain(id, isBlank: isBlank)
         #endif
     }
 }

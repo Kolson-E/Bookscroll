@@ -39,7 +39,7 @@ enum UITestSupport {
         }
         if arguments.contains(shortFeedArgument) {
             FeedViewModel.keptAbove = 60
-            FeedViewModel.droppedAbove = 90
+            FeedViewModel.asideLimit = 90
         }
         // Book pictures go to an empty temporary folder.
         let images = FileManager.default.temporaryDirectory.appendingPathComponent("UITestBookImages", isDirectory: true)

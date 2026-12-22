@@ -1439,8 +1439,8 @@ final class BookscrollUITests: XCTestCase {
         }
     }
 
-    /// A long session takes the posts far above off the list (here after 90 posts, not 500):
-    /// the posts on screen do not move, and the others are back when the reader scrolls up.
+    /// A long session takes the text of the posts far above out of memory (here after 90 posts,
+    /// not 500): the posts on screen do not move, and no post is blank when the reader scrolls up.
     func testALongSessionKeepsThePlaceOnScreen() {
         for mode in ["mix", "one book"] {
             let app = launch(
@@ -1454,8 +1454,8 @@ final class BookscrollUITests: XCTestCase {
                 XCTAssertTrue(app.navigationBars["The Tall Tale"].waitForExistence(timeout: 5))
             }
             var flicks = 0
-            while (feedProbe(app)["dropped"] ?? 0) == 0 && flicks < 60 {
-                // The feed takes posts off 1.5 s after it stands still. Near the 90 posts it
+            while (feedProbe(app)["aside"] ?? 0) == 0 && flicks < 60 {
+                // The feed takes text out of memory 1.5 s after it stands still. Near the 90 posts it
                 // stands still after each flick, so no flick moves the posts while they are measured.
                 let count = flicks < 24 ? 6 : 1
                 for _ in 0..<count { app.swipeUp(velocity: .fast) }
@@ -1464,20 +1464,19 @@ final class BookscrollUITests: XCTestCase {
             }
             let after = feedProbe(app)
             let text = app.descendants(matching: .any).matching(identifier: "debug.feedProbe").firstMatch.value as? String ?? ""
-            print("DEBUG: long session \(mode): drop log \(text.components(separatedBy: " dropLog=").last?.components(separatedBy: " log=").first ?? "")")
-            print("DEBUG: long session \(mode): \(Int(after["dropped"] ?? 0)) posts off the list after \(flicks) flicks, shift \(Int(after["dropShift"] ?? -1)) pt, longest frame \(Int(after["longest"] ?? 0)) ms")
-            XCTAssertGreaterThan(after["dropped"] ?? 0, 0, "\(mode): posts left the list")
-            XCTAssertGreaterThan(after["dropFrames"] ?? 0, 10, "\(mode): the posts on screen were measured")
-            XCTAssertLessThanOrEqual(after["dropShift"] ?? 1000, 1, "\(mode): the posts on screen did not move")
-            var back = after
-            for _ in 0..<(flicks / 6 + 2) where (back["restored"] ?? 0) < (after["dropped"] ?? 0) {
+            print("DEBUG: long session \(mode): log \(text.components(separatedBy: " asideLog=").last?.components(separatedBy: " log=").first ?? "")")
+            print("DEBUG: long session \(mode): \(Int(after["aside"] ?? 0)) posts without text after \(flicks) flicks, shift \(Int(after["asideShift"] ?? -1)) pt, longest frame \(Int(after["longest"] ?? 0)) ms")
+            XCTAssertGreaterThan(after["aside"] ?? 0, 0, "\(mode): text left memory")
+            XCTAssertGreaterThan(after["asideFrames"] ?? 0, 10, "\(mode): the posts on screen were measured")
+            XCTAssertLessThanOrEqual(after["asideShift"] ?? 1000, 1, "\(mode): the posts on screen did not move")
+            for _ in 0..<(flicks / 6 + 2) {
                 for _ in 0..<6 { app.swipeDown(velocity: .fast) }
                 RunLoop.current.run(until: Date().addingTimeInterval(1))
-                back = feedProbe(app)
             }
-            print("DEBUG: long session \(mode): back, jumps \(Int((back["jumps"] ?? 0) - (after["jumps"] ?? 0))), frames \(Int((back["frames"] ?? 0) - (after["frames"] ?? 0))), back on the list \(Int(back["restored"] ?? 0))")
+            let back = feedProbe(app)
+            print("DEBUG: long session \(mode): back, jumps \(Int((back["jumps"] ?? 0) - (after["jumps"] ?? 0))), frames \(Int((back["frames"] ?? 0) - (after["frames"] ?? 0))), built again \(Int(back["again"] ?? -1)), blank \(Int(back["blank"] ?? -1))")
             XCTAssertEqual(back["jumps"], after["jumps"], "\(mode): no post changed its height on screen")
-            XCTAssertGreaterThanOrEqual(back["restored"] ?? 0, after["dropped"] ?? 1, "\(mode): every post is back")
+            XCTAssertEqual(back["blank"], 0, "\(mode): every post has its text")
             app.terminate()
         }
     }

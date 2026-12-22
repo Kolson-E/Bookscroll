@@ -35,7 +35,7 @@ Each rule the code depends on, and how it is checked.
 | 25 | A reader picture is never wider than the page or its own size, never taller than 1.5 page widths, never empty | `ReaderDocument.pictureSize` | Property | **Two counterexamples found, fixed**: a 24 × 2000 picture was 0 pt wide; a 4000 × 24 picture was drawn out of shape |
 | 26 | `singleLine` is idempotent and keeps the words; `percent` is in 0…100 and monotone | `TextUtils` | Property | Holds |
 | 27 | The HTML reader never fails on broken markup and keeps the words of escaped text | `HTMLTextExtractor` | Property | Holds |
-| 28 | A post taken off the top of a long feed comes back equal to the one that was there, in every mode, and positions do not depend on what was taken off | `FeedEngine.dropPassed` | Unit (`LongSessionTests`, 5 modes, with and without the word limit) | Holds |
+| 28 | A post whose text a long session took out of memory is equal to the one that was there once its text is read again, in every mode, and positions do not depend on it | `FeedEngine.setTextAside`, `whole` | Unit (`LongSessionTests`, 5 modes, with and without the word limit) | Holds |
 
 Not modelled: SwiftUI and UIKit behaviour (tab bar touches, scroll physics), SwiftData
 storage, and timing. The UI tests and the main-thread watchdog cover those.

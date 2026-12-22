@@ -2,21 +2,21 @@ import SwiftData
 import XCTest
 @testable import Bookscroll
 
-/// A long session takes the posts far above the screen off the list and brings them back, the
-/// same as they were, before the reader scrolls up to them.
+/// A long session takes the text of the posts far above the screen out of memory. The posts stay
+/// on the list, and a post that comes on screen again has the same text as before.
 @MainActor
 final class LongSessionTests: XCTestCase {
     private var keptAbove = 0
-    private var droppedAbove = 0
+    private var asideLimit = 0
 
     override func setUp() async throws {
         keptAbove = FeedViewModel.keptAbove
-        droppedAbove = FeedViewModel.droppedAbove
+        asideLimit = FeedViewModel.asideLimit
     }
 
     override func tearDown() async throws {
         FeedViewModel.keptAbove = keptAbove
-        FeedViewModel.droppedAbove = droppedAbove
+        FeedViewModel.asideLimit = asideLimit
     }
 
     private func makeLibrary(bookCount: Int, paragraphs: Int) -> (source: InMemorySegmentSource, books: [FeedBook]) {
@@ -32,7 +32,7 @@ final class LongSessionTests: XCTestCase {
 
     // MARK: Engine
 
-    func testPassedPostsComeBackAsTheyWereInEveryMode() throws {
+    func testPostsAreTheSameAgainInEveryMode() throws {
         let (source, books) = makeLibrary(bookCount: 3, paragraphs: 120)
         let ids = books.map(\.id)
         let modes: [FeedMode] = [
@@ -43,7 +43,7 @@ final class LongSessionTests: XCTestCase {
             for limit in [WordLimit.off, .words(20)] {
                 let engine = FeedEngine(source: source, books: books, style: .paragraph, mode: mode, seed: 9, wordLimit: limit)
                 let whole = FeedEngine(source: source, books: books, style: .paragraph, mode: mode, seed: 9, wordLimit: limit)
-                // Reads on, and takes posts off the top again and again.
+                // Reads on, and takes text out of memory again and again.
                 var top = 0
                 for _ in 0..<12 where !engine.isAtEnd {
                     engine.loadMore()
@@ -51,87 +51,70 @@ final class LongSessionTests: XCTestCase {
                     top = whole.posts.count - 10
                     let id = whole.posts[top].id
                     XCTAssertEqual(engine.markShown(through: id), whole.markShown(through: id), "The places are the same")
-                    engine.dropPassed(above: id, keeping: 15)
-                    XCTAssertEqual(engine.index(ofPost: id), min(top, 15))
+                    engine.setTextAside(above: id, keeping: 15, limit: 15)
+                    XCTAssertEqual(engine.index(ofPost: id), top, "No post leaves the list")
+                    XCTAssertEqual(engine.posts.filter(\.hasText).count, engine.posts.count - max(0, top - 15))
                 }
-                XCTAssertEqual(engine.passed.count + engine.posts.count, whole.posts.count)
-                XCTAssertGreaterThan(engine.passed.count, 60)
-                XCTAssertTrue(engine.hasEarlierPosts)
-                XCTAssertTrue(engine.hasEarlierPostsInChapter, "Posts that were on the list come back whatever the chapter")
-                XCTAssertNil(engine.earliestPlace, "The text before the book's first post waits for them")
-
-                // Scrolls back to the start.
-                while !engine.passed.isEmpty {
-                    let first = try XCTUnwrap(engine.posts.first?.id)
-                    let added = engine.loadEarlier(25, withinChapter: true)
-                    XCTAssertGreaterThan(added, 0)
-                    XCTAssertEqual(engine.index(ofPost: first), added)
-                }
-                XCTAssertEqual(engine.posts, whole.posts, "\(mode), \(limit): the same posts, texts, chapters and threads")
-                XCTAssertEqual(engine.markShown(through: engine.posts[top].id), [:], "They count as shown")
+                XCTAssertGreaterThan(engine.posts.filter { !$0.hasText }.count, 60)
+                XCTAssertTrue(engine.posts.allSatisfy { $0.hasText || $0.segment.text.isEmpty })
+                XCTAssertEqual(engine.posts.map(\.textEnd), whole.posts.map(\.textEnd), "Highlights find their place without the text")
+                XCTAssertTrue(zip(engine.posts, whole.posts).allSatisfy { $0.looksLike($1) && $1.looksLike($0) })
+                XCTAssertFalse(engine.posts[0].looksLike(whole.posts[1]))
+                XCTAssertEqual(engine.posts.map(engine.whole), whole.posts, "\(mode), \(limit): the same posts, texts, chapters and threads")
+                XCTAssertEqual(engine.hasEarlierPosts, whole.hasEarlierPosts)
                 XCTAssertEqual(engine.resumeLineID, whole.resumeLineID)
 
                 // And reads on from there.
                 engine.loadMore()
                 whole.loadMore()
-                XCTAssertEqual(engine.posts, whole.posts)
+                XCTAssertEqual(engine.posts.map(engine.whole), whole.posts)
             }
         }
     }
 
-    func testOnlyShownPostsLeaveTheList() throws {
+    /// One book mode, back to the start of the book: the earlier posts go above posts without text.
+    func testEarlierPostsGoAbovePostsWithoutText() throws {
+        let (source, books) = makeLibrary(bookCount: 1, paragraphs: 200)
+        let engine = FeedEngine(source: source, books: books, style: .paragraph, mode: .single(books[0].id), seed: 1)
+        let start = try XCTUnwrap(source.segments(book: books[0], style: .paragraph, from: 80, limit: 1).first).charStart
+        engine.resetBook(books[0].id, offset: start)
+        engine.refresh(seed: 1)
+        engine.loadMore(60)
+        engine.markShown(through: engine.posts[50].id)
+        XCTAssertEqual(engine.setTextAside(above: engine.posts[50].id, keeping: 10, limit: 10).count, 40)
+        while engine.loadEarlier(25) > 0 {}
+        XCTAssertEqual(engine.posts.map(\.segment.index), Array(0..<engine.posts.count))
+        let texts = source.segments(book: books[0], style: .paragraph, from: 0, limit: engine.posts.count).map(\.text)
+        XCTAssertEqual(engine.posts.map { engine.whole($0).segment.text }, texts)
+    }
+
+    func testOnlyShownPostsLoseTheirText() throws {
         let (source, books) = makeLibrary(bookCount: 2, paragraphs: 60)
         let engine = FeedEngine(source: source, books: books, style: .paragraph, mode: .mix, seed: 2)
         engine.loadMore(60)
-        XCTAssertEqual(engine.dropPassed(above: engine.posts[50].id, keeping: 10), [], "Nothing was shown yet")
+        let top = engine.posts[50].id
+        XCTAssertEqual(engine.setTextAside(above: top, keeping: 10, limit: 10), [], "Nothing was shown yet")
         engine.markShown(through: engine.posts[30].id)
-        XCTAssertEqual(engine.dropPassed(above: engine.posts[50].id, keeping: 10).count, 21)
-        XCTAssertEqual(engine.dropPassed(above: "unknown", keeping: 10), [])
+        XCTAssertEqual(engine.setTextAside(above: top, keeping: 10, limit: 50), [], "Not over the limit")
+        XCTAssertEqual(engine.setTextAside(above: top, keeping: 10, limit: 10).count, 21)
+        XCTAssertEqual(engine.setTextAside(above: "unknown", keeping: 10, limit: 10), [])
+        XCTAssertEqual(engine.placesWithoutText(in: 15..<40).count, 6)
 
-        // A deleted book's posts do not come back; a refresh starts with an empty list above.
+        // A deleted book's posts leave the list; a refresh starts with new posts.
         engine.updateBooks([books[0]])
-        XCTAssertTrue(engine.passed.allSatisfy { $0.bookID == books[0].id })
-        while !engine.passed.isEmpty { engine.loadEarlier() }
         XCTAssertTrue(engine.posts.allSatisfy { $0.bookID == books[0].id })
-        engine.dropPassed(above: try XCTUnwrap(engine.posts.dropFirst(12).first?.id), keeping: 0)
+        XCTAssertTrue(engine.posts.map(engine.whole).allSatisfy(\.hasText))
         engine.refresh(seed: 4)
-        XCTAssertTrue(engine.passed.isEmpty)
-        XCTAssertFalse(engine.hasEarlierPosts)
-    }
-
-    /// The library cannot be read for a moment: the posts are not lost.
-    func testPassedPostsWaitWhenTheLibraryGivesNothing() throws {
-        final class Silent: SegmentSource {
-            let source: InMemorySegmentSource
-            var isSilent = false
-            init(_ source: InMemorySegmentSource) { self.source = source }
-            func segments(book: FeedBook, style: PostStyle, from index: Int, limit: Int) -> [SegmentRecord] {
-                isSilent ? [] : source.segments(book: book, style: style, from: index, limit: limit)
-            }
-            func indexContaining(offset: Int, book: FeedBook, style: PostStyle) -> Int? {
-                source.indexContaining(offset: offset, book: book, style: style)
-            }
-        }
-        let (source, books) = makeLibrary(bookCount: 1, paragraphs: 60)
-        let silent = Silent(source)
-        let engine = FeedEngine(source: silent, books: books, style: .paragraph, mode: .mix, seed: 2)
-        engine.loadMore(60)
-        engine.markShown(through: engine.posts[50].id)
-        engine.dropPassed(above: engine.posts[50].id, keeping: 10)
-        silent.isSilent = true
-        XCTAssertEqual(engine.loadEarlier(), 0)
-        XCTAssertEqual(engine.passed.count, 40)
-        silent.isSilent = false
-        XCTAssertEqual(engine.loadEarlier(100), 40)
+        XCTAssertTrue(engine.posts.allSatisfy(\.hasText))
     }
 
     // MARK: Feed
 
-    /// Hours of reading in Mix: the list stays short, the place on screen stays, and scrolling
-    /// back reads nothing on the main thread.
-    func testALongMixStaysShortAndScrollsBackFromMemory() async throws {
+    /// Hours of reading in Mix: only the nearest posts keep their text, the list and the place on
+    /// screen stay, and scrolling back reads nothing on the main thread.
+    func testALongMixKeepsLittleTextAndScrollsBackFromMemory() async throws {
         FeedViewModel.keptAbove = 60
-        FeedViewModel.droppedAbove = 90
+        FeedViewModel.asideLimit = 90
         let container = try Fixtures.makeContainer()
         for n in 0..<12 { try Fixtures.writeBook(title: "Book \(n)", paragraphs: 60, seed: n + 1, into: ModelContext(container)) }
         let app = AppModel(container: container)
@@ -141,42 +124,45 @@ final class LongSessionTests: XCTestCase {
         func wait() async throws {
             for _ in 0..<500 where app.feed.prefetcher.isLoading { try await Task.sleep(for: .milliseconds(10)) }
         }
+        func textCount() -> Int { app.feed.posts.filter(\.hasText).count }
         try await wait()
 
-        var seen: [String] = []
+        var seen: [FeedPost] = []
         for _ in 0..<40 {
             let top = try XCTUnwrap(app.feed.posts.firstIndex { $0.id == app.feed.scrolledID })
             let next = min(top + 10, app.feed.posts.count - 1)
-            seen += app.feed.posts[top..<next].map(\.id)
+            seen += app.feed.posts[top..<next]
             app.feed.scrolledID = app.feed.posts[next].id
             app.feed.didScroll(to: app.feed.scrolledID)
             app.feed.feedScrolled(to: 0)
-            let count = app.feed.posts.count
-            app.feed.dropPassedPosts()
-            XCTAssertEqual(app.feed.posts.count, count, "Not while the feed moves")
+            let before = textCount()
+            app.feed.setPassedTextAside()
+            XCTAssertEqual(textCount(), before, "Not while the feed moves")
             clock += 1
             app.feed.settleNow()
-            app.feed.dropPassedPosts()
-            XCTAssertLessThanOrEqual(app.feed.posts.firstIndex { $0.id == app.feed.scrolledID } ?? .max, 90 + 10)
-            XCTAssertLessThan(app.feed.posts.count, 200, "The list stays short")
+            let ids = app.feed.posts.map(\.id), place = app.feed.scrolledID
+            app.feed.setPassedTextAside()
+            XCTAssertEqual(app.feed.posts.map(\.id), ids, "The list stays as it is")
+            XCTAssertEqual(app.feed.scrolledID, place)
+            XCTAssertLessThan(textCount(), 200, "Little text stays in memory")
             try await wait()
         }
         XCTAssertEqual(seen.count, 400)
+        XCTAssertTrue(seen.allSatisfy(\.hasText))
+        XCTAssertGreaterThan(app.feed.posts.count - textCount(), 250)
 
         SegmentQuery.mainThreadReads = 0
-        var place = try XCTUnwrap(app.feed.scrolledID)
-        for _ in 0..<20 where app.feed.posts.first?.id != seen.first {
-            app.feed.postAppeared(try XCTUnwrap(app.feed.posts.first?.id))
-            XCTAssertEqual(app.feed.scrolledID, place, "The place on screen stays")
-            place = try XCTUnwrap(app.feed.posts.first?.id)
-            app.feed.scrolledID = place
-            try await wait()
+        for n in stride(from: seen.count - 1, through: 0, by: -1) {
+            // As the row does it: it is built, then it appears.
+            let post = app.feed.whole(app.feed.posts[n])
+            XCTAssertEqual(post, seen[n], "The same post, with its text")
+            app.feed.postAppeared(post.id)
+            // About a screen of posts goes by before the background gets time.
+            if n % 5 == 0 { try await wait() }
         }
-        XCTAssertEqual(SegmentQuery.mainThreadReads, 0, "The posts come back from memory")
-        XCTAssertEqual(Array(app.feed.posts.prefix(seen.count).map(\.id)), seen, "Every post is back, in order")
-        XCTAssertFalse(app.feed.posts.contains { $0.segment.text.isEmpty })
+        XCTAssertEqual(SegmentQuery.mainThreadReads, 0, "The text comes from memory")
         app.feed.pulledDown()
-        XCTAssertNotEqual(app.feed.posts.first?.id, seen.first, "At the real top a pull starts Mix again")
+        XCTAssertNotEqual(app.feed.posts.first?.id, seen.first?.id, "At the top a pull starts Mix again")
     }
 
     // MARK: Leaving the feed

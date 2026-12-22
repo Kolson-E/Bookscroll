@@ -64,12 +64,16 @@ final class FeedViewModel {
     /// Posts put above the list at a time: more than one flick passes.
     static let earlierPageSize = 60
     static let earlierStillTime: TimeInterval = 0.15
-    /// Long sessions: once more than `droppedAbove` posts are above the one at the top of the
-    /// screen, the list keeps only the nearest `keptAbove` (more than `earlierMargin`). The
-    /// others come back before the reader scrolls up to them. A list that only grew made each
-    /// new page slower.
+    /// Long sessions: once more than `asideLimit` posts above the one at the top of the screen
+    /// have their text in memory, only the nearest `keptAbove` keep it. The text is read again
+    /// in the background before the reader scrolls up to it.
     static var keptAbove = 300
-    static var droppedAbove = 500
+    static var asideLimit = 500
+    /// The posts whose text is read again around a post that came on screen: before and after it.
+    static let readAgainBefore = 120
+    static let readAgainAfter = 30
+    /// Where on the list the text was read again last.
+    @ObservationIgnored private var readAgainIndex: Int?
     /// Leaving the feed: the place is saved this long after the other tab came on screen.
     static let saveDelay: TimeInterval = 0.6
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -176,12 +180,13 @@ final class FeedViewModel {
         // well before the end.
         if index >= engine.posts.count - 20 { loadMore() }
         if index < Self.earlierLimit { loadEarlier() } else if index < Self.earlierMargin { loadEarlierWhenStill() }
+        readAgain(around: index)
     }
 
     /// Loads earlier posts as soon as the feed stands still, long before the reader comes to
     /// the first post. Posts put above the list in the middle of a flick make it stutter.
     private func loadEarlierWhenStill() {
-        guard earlierTask == nil, engine?.hasEarlierPosts == true else { return }
+        guard mode.readsInOrder, earlierTask == nil, engine?.hasEarlierPosts == true else { return }
         earlierTask = Task { @MainActor [weak self] in
             while let self, !Task.isCancelled {
                 let still = self.now() - self.lastMotion
@@ -213,49 +218,57 @@ final class FeedViewModel {
 
     /// Reads the posts before the first one in the background (see `loadEarlier`).
     private func prepareEarlier() {
-        if let engine, !engine.passed.isEmpty {
-            prefetcher.prepare(at: engine.passedPlaces(last: Self.earlierPageSize * 2))
-            return
-        }
         guard mode.readsInOrder, let place = engine?.earliestPlace else { return }
         prefetcher.prepareEarlier(book: place.book, style: place.style, before: place.index, count: Self.earlierPageSize * 2)
     }
 
     /// One book mode: puts earlier posts above the list, back to the start of the chapter (or
     /// of the book with "Scroll back through the book"), and keeps the post at the top of the
-    /// screen where it is. In every mode, posts that a long session took off the list come
-    /// back first.
+    /// screen where it is.
     func loadEarlier() {
-        guard let engine else { return }
+        guard let engine, mode.readsInOrder else { return }
         let wholeBook = scrollsBack()
         guard wholeBook ? engine.hasEarlierPosts : engine.hasEarlierPostsInChapter else { return }
         let top = scrolledID
-        let waiting = engine.passed.count
         let added = engine.loadEarlier(Self.earlierPageSize, withinChapter: !wholeBook)
         guard added > 0 else { return }
         // This load is the one a waiting task was for.
         cancelEarlier()
-        FeedBuildCount.restored(waiting - engine.passed.count)
         sync(new: engine.posts[..<added])
         scrolledID = top
         prepareEarlier()
     }
 
-    /// Takes the posts far above the screen off the list (see `keptAbove`). Only while the feed
-    /// stands still, like the posts that go above it.
-    func dropPassedPosts() {
-        guard let engine, let top = scrolledID, let index = engine.index(ofPost: top), index > Self.droppedAbove,
-              now() - lastMotion >= Self.earlierStillTime else { return }
-        let dropped = engine.dropPassed(above: top, keeping: Self.keptAbove)
-        guard !dropped.isEmpty else { return }
-        cancelEarlier()
-        // Their lines are counted again when they come back.
-        preparedIDs.subtract(dropped)
-        exposure.forget(dropped)
+    // MARK: Long sessions
+
+    /// Takes the text of the posts far above the screen out of memory (see `keptAbove`), while
+    /// the feed stands still. The list stays as long as it is, so nothing on screen moves.
+    func setPassedTextAside() {
+        guard let engine, let top = scrolledID, now() - lastMotion >= Self.earlierStillTime else { return }
+        let aside = engine.setTextAside(above: top, keeping: Self.keptAbove, limit: Self.asideLimit)
+        guard !aside.isEmpty else { return }
+        readAgainIndex = nil
         sync(new: [])
-        scrolledID = top
-        prepareEarlier()
-        FeedBuildCount.dropped(dropped.count)
+        FeedBuildCount.setAside(aside.count)
+    }
+
+    /// Reads the text of the posts near the one at `index` again in the background, when it
+    /// was taken out of memory.
+    private func readAgain(around index: Int) {
+        guard let engine, engine.posts.indices.contains(index) else { return }
+        if let last = readAgainIndex, abs(last - index) < Self.readAgainAfter { return }
+        let places = engine.placesWithoutText(in: max(0, index - Self.readAgainBefore)..<index + Self.readAgainAfter)
+        guard !places.isEmpty else { return }
+        readAgainIndex = index
+        prefetcher.prepare(at: places)
+    }
+
+    /// The post with its text, for its row.
+    func whole(_ post: FeedPost) -> FeedPost {
+        guard !post.hasText else { return post }
+        let whole = engine?.whole(post) ?? post
+        FeedBuildCount.readAgain(post.id, isBlank: !whole.hasText)
+        return whole
     }
 
     /// Called when the top visible post changes. That post and all posts above it count as shown.
@@ -317,7 +330,7 @@ final class FeedViewModel {
             guard let self else { return }
             self.settleTask = nil
             self.applyPending()
-            self.dropPassedPosts()
+            self.setPassedTextAside()
         }
     }
 
@@ -531,7 +544,7 @@ final class FeedViewModel {
     /// Shows the engine's posts. `new`: the posts just added; nil looks for them in the list.
     private func sync(new added: ArraySlice<FeedPost>? = nil) {
         guard let engine else { return }
-        let new = (added ?? engine.posts[...]).filter { !preparedIDs.contains($0.id) }
+        let new = (added ?? engine.posts[...]).filter { $0.hasText && !preparedIDs.contains($0.id) }
         posts = engine.posts
         updateTopBook()
         if isAtEnd != engine.isAtEnd { isAtEnd = engine.isAtEnd }

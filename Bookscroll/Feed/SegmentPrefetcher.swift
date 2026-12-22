@@ -88,8 +88,8 @@ final class SegmentPrefetcher: SegmentSource {
     private var planBooks: [FeedBook] = []
     private var planReached: UUID?
 
-    /// Posts a long session took off the feed, read again before the reader scrolls back to
-    /// them (`prepare(at:)`), by `SegmentPlace.key`.
+    /// Posts whose text a long session took out of memory, read again before the reader scrolls
+    /// back to them (`prepare(at:)`), by `SegmentPlace.key`.
     private var held: [Int64: SegmentRecord] = [:]
     private var heldKeys: Set<Int64> = []
     private var holding = 0

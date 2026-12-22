@@ -81,7 +81,7 @@ final class MarkStore {
     }
 
     func bookmarkHighlights(for post: FeedPost) -> [MarkerRange] {
-        bookmarkHighlights(bookID: post.bookID, start: post.segment.charStart, end: post.segment.textEnd)
+        bookmarkHighlights(bookID: post.bookID, start: post.segment.charStart, end: post.textEnd)
     }
 
     /// Adds a mark for the post's range, or removes every mark of that kind that overlaps it.
@@ -144,12 +144,12 @@ final class MarkStore {
     }
 
     func highlightRanges(for post: FeedPost) -> [NSRange] {
-        highlightRanges(bookID: post.bookID, start: post.segment.charStart, end: post.segment.textEnd)
+        highlightRanges(bookID: post.bookID, start: post.segment.charStart, end: post.textEnd)
     }
 
     /// Highlights the whole post, or removes the highlights in it.
     func toggleHighlight(_ post: FeedPost) {
-        let end = post.segment.textEnd
+        let end = post.textEnd
         if index.isMarked(.highlight, bookID: post.bookID, start: post.segment.charStart, end: end) {
             removeHighlights(bookID: post.bookID, start: post.segment.charStart, end: end)
         } else {
