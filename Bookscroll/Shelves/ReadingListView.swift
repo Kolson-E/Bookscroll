@@ -202,7 +202,8 @@ struct ReadingListView: View {
     }
 
     private func bookRow(_ book: Book, in set: ReadingSet) -> some View {
-        ShelfBookRow(book: book)
+        let _ = WorkCount.readingListRows += 1
+        return ShelfBookRow(book: book)
             .swipeActions(edge: .leading) {
                 if book.finishedAt == nil {
                     Button { app.setFinished(true, bookID: book.id) } label: {

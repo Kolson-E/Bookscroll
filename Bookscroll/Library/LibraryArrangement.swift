@@ -116,6 +116,7 @@ enum LibraryArrangement {
         status: LibraryStatusFilter = .all,
         format: LibraryFormatFilter = .all
     ) -> [B] {
+        WorkCount.arrangements += 1
         let kept = books.filter { status.includes($0) && format.includes($0) }
         // Keys are computed once per book, not once per comparison.
         let keyed = kept.map { (book: $0, title: titleKey($0.title), author: authorKey($0.author)) }
