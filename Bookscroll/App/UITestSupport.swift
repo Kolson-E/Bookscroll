@@ -25,8 +25,22 @@ enum UITestSupport {
     /// reader in the middle of it: for the scroll-up test.
     static let tallPostsArgument = "-UITestTallPosts"
     static let tallPostsTitle = "The Tall Tale"
+    /// Start with a library file that cannot be opened (not with the in-memory library).
+    static let damagedStoreArgument = "-UITestDamagedStore"
     // Settings can be given as launch arguments, for example `-appTheme light`: UserDefaults
     // reads them before the stored values.
+
+    /// A file that is not a library, in a temporary folder.
+    static func damagedStoreIfRequested() -> URL? {
+        guard ProcessInfo.processInfo.arguments.contains(damagedStoreArgument) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("UITestDamaged.store")
+        do {
+            try Data(repeating: 0x42, count: 16_384).write(to: url)
+        } catch {
+            fatalError("The UI test damaged library could not be written: \(error)")
+        }
+        return url
+    }
 
     static func makeContainerIfRequested() -> ModelContainer? {
         let arguments = ProcessInfo.processInfo.arguments

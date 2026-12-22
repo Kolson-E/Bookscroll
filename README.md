@@ -629,6 +629,9 @@ styles (Paragraphs and Passages) held the whole book twice.
   Tests open an unversioned V1 library, a V1 library and a V2 library with the current app.
   A model change adds a schema and a migration stage, so an update never needs to delete the
   library.
+- If the library cannot be opened (a full disk, a damaged file), the app shows **Library
+  unavailable** with the reason and **Try Again** (`App/LibraryUnavailableView.swift`). No
+  part of the app runs behind it, and the files stay as they are.
 - `PrivacyInfo.xcprivacy` declares no tracking, no collected data, and the two required-reason
   APIs the app uses: UserDefaults (CA92.1, settings) and file timestamps (C617.1, clean-up of
   old import copies).

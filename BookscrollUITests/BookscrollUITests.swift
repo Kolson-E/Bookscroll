@@ -182,6 +182,19 @@ final class BookscrollUITests: XCTestCase {
 
     // MARK: Import entry points
 
+    func testALibraryThatCannotOpenShowsAMessage() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestDamagedStore"]
+        app.launch()
+        let message = app.descendants(matching: .any)["library.unavailable"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
+        screenshot("00-library-unavailable")
+        app.buttons["library.unavailable.retry"].firstMatch.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "Still damaged: the message stays")
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
     func testEmptyLibraryAndFeedOpenTheFilesPicker() {
         let app = launch(sampleBooks: false)
         let feedImport = app.buttons["feed.empty.import"]
