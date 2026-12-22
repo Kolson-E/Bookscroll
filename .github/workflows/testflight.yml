@@ -6,11 +6,11 @@ name: TestFlight
 
 on:
   workflow_dispatch:
-  # A new build on the 1st of every odd month (10:49 UTC). Builds stop opening after 90 days,
-  # so a new one always arrives before the old one expires. Schedules run only from the
-  # default branch.
-  schedule:
-    - cron: "49 10 1 */2 *"
+  # The schedule is off until the Apple secrets are set: without them each run fails. To turn
+  # it on, remove the "# " from the next two lines on the default branch. It makes a build on
+  # the 1st of every odd month (10:49 UTC), before the old one expires after 90 days.
+  # schedule:
+  #   - cron: "49 10 1 */2 *"
 
 concurrency:
   group: testflight

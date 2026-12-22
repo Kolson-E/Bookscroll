@@ -127,13 +127,12 @@ with the newest release Xcode (26 or later; App Store Connect refuses older buil
 install it on your iPhone with Apple's TestFlight app. You need a paid Apple Developer Program
 membership (99 USD a year). You can do all steps from a phone browser and the GitHub app.
 
-The workflow also runs by itself on the 1st of every odd month. With automatic distribution
-(step 8) and automatic updates (step 9), a new build installs before the old one expires, so you
-never refresh the app by hand.
+The workflow can also run by itself on the 1st of every odd month. This schedule is **off** until
+the setup is done (step 10). With it, automatic distribution (step 8) and automatic updates
+(step 9), a new build installs before the old one expires, so you never refresh the app by hand.
 
-1. **Put the workflows on `main`.** GitHub shows "Run workflow" and runs schedules only for
-   workflows on the default branch. Open a pull request from `claude/new-session-c3goac` to
-   `main` and merge it.
+1. **Check that the workflows are on `main`.** They are now. GitHub shows "Run workflow" and
+   runs schedules only for workflows on the default branch.
 2. **Join the Apple Developer Program.** Use the Apple Developer app on iPhone, or
    developer.apple.com/programs/enroll. Approval can take up to 48 hours.
 3. **Find your Team ID.** developer.apple.com/account › Membership details › Team ID
@@ -170,6 +169,8 @@ never refresh the app by hand.
 9. **Install.** On the iPhone, install **TestFlight** from the App Store and sign in with the
    same Apple ID. Open the invite email (or the TestFlight app) and tap **Accept**, then
    **Install**. In TestFlight › Bookscroll, turn on **Automatic Updates**.
+10. **Turn on the schedule.** In `.github/workflows/testflight.yml` on `main`, remove the `# `
+    before `schedule:` and before the `- cron:` line under it.
 
 To get a new build at any time, run the workflow again. Each run uses the UTC date and time as
 the build number, so builds always go up.
@@ -177,7 +178,7 @@ the build number, so builds always go up.
 | Fact | Detail |
 |---|---|
 | Review | Internal testing (up to 100 members of your team) needs no App Review. |
-| Expiry | A TestFlight build stops opening after 90 days. The schedule makes a new one every 2 months or less. Your library stays through updates. |
+| Expiry | A TestFlight build stops opening after 90 days. With the schedule on (step 10), a new one comes every 2 months or less. Your library stays through updates. |
 | Encryption question | Not asked: `ITSAppUsesNonExemptEncryption` is `NO`. |
 | Certificates | Signing makes an "Apple Development" certificate on the runner. The last step revokes it through the API, so certificates do not pile up (the limit is small). |
 | Secrets | The key is written to the runner's temp folder only for the run and is removed at the end. |
