@@ -24,7 +24,8 @@ final class OpeningCostTests: XCTestCase {
     override func tearDownWithError() throws {
         BookTextStore.directory = savedDirectory
         defaults.removePersistentDomain(forName: suiteName)
-        try? FileManager.default.removeItem(at: folder)
+        // The folder stays in the simulator's temporary folder: the app's background work can
+        // still have the library open, and deleting an open database breaks it.
     }
 
     /// Books without text, on disk as on a phone.
