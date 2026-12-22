@@ -33,6 +33,14 @@ final class FeedProbe {
     private(set) var dropped = 0
     private(set) var dropShift: CGFloat = 0
     private(set) var restored = 0
+    /// Frames in which `dropShift` was measured.
+    private(set) var dropFrames = 0
+    private var dropBefore: [String: CGRect] = [:]
+    private var dropStart: CFTimeInterval = 0
+    private var lastDropShift: CGFloat = 0
+    private var dropLog: [String] = []
+    /// The feed's scroll view (`ScrollMotionView` sets it).
+    weak var scrollView: UIScrollView?
     /// The last jumps: rows and lists built by then, and the place and height of each post before and after.
     private(set) var jumpLog: [String] = []
 
@@ -44,16 +52,43 @@ final class FeedProbe {
     static func postsDropped(_ count: Int) {
         guard isRequested else { return }
         shared.dropped += count
-        // Where the posts on screen are now, and once the shorter list is drawn.
+        // Where the posts on screen are now. `watchDrop` follows them while the shorter list is drawn.
         let height = UIScreen.main.bounds.height
-        let before = shared.tops.filter { $0.value.maxY > 0 && $0.value.minY < height }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            for (id, frame) in before {
-                // A post that is gone from the screen moved at least by the screen.
-                let shift = shared.tops[id].map { abs($0.minY - frame.minY) } ?? height
-                shared.dropShift = max(shared.dropShift, shift)
-            }
+        shared.dropStart = CACurrentMediaTime()
+        shared.dropBefore = shared.tops.filter { $0.value.maxY > 0 && $0.value.minY < height }
+        shared.noteDrop("start")
+    }
+
+    /// One second long, or until the reader touches the feed: from then on the posts move
+    /// because the finger moves them.
+    private func watchDrop() {
+        guard !dropBefore.isEmpty else { return }
+        guard CACurrentMediaTime() - dropStart < 1 else { return endDrop("end") }
+        guard scrollView?.isTracking != true, scrollView?.isDragging != true else { return endDrop("touch") }
+        dropFrames += 1
+        var most: CGFloat = 0
+        for (id, frame) in dropBefore {
+            // A post that is gone from the list moved at least by the screen.
+            most = max(most, tops[id].map { abs($0.minY - frame.minY) } ?? UIScreen.main.bounds.height)
         }
+        if abs(most - lastDropShift) > 0.5 {
+            lastDropShift = most
+            noteDrop("moved\(Int(most))")
+        }
+        dropShift = max(dropShift, most)
+    }
+
+    private func endDrop(_ reason: String) {
+        noteDrop(reason)
+        dropBefore = [:]
+        lastDropShift = 0
+    }
+
+    /// What happened, when (ms after the drop), the scroll offset and the height of the list.
+    private func noteDrop(_ what: String) {
+        let time = Int((CACurrentMediaTime() - dropStart) * 1000)
+        let offset = Int(scrollView?.contentOffset.y ?? -1), height = Int(scrollView?.contentSize.height ?? -1)
+        dropLog = (dropLog + ["\(what)@\(time):\(offset)/\(height)"]).suffix(12)
     }
 
     func place(_ id: String, _ frame: CGRect) {
@@ -70,6 +105,7 @@ final class FeedProbe {
     }
 
     @objc private func frame(_ link: CADisplayLink) {
+        watchDrop()
         let height = UIScreen.main.bounds.height
         var shifts: [CGFloat] = []
         var moved: [String] = []
@@ -95,7 +131,7 @@ final class FeedProbe {
     }
 
     var report: String {
-        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists) dropped=\(dropped) dropShift=\(Int(dropShift.rounded())) restored=\(restored) log=\(jumpLog.joined(separator: ";"))"
+        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists) dropped=\(dropped) dropShift=\(Int(dropShift.rounded())) restored=\(restored) dropFrames=\(dropFrames) dropLog=\(dropLog.joined(separator: ",")) log=\(jumpLog.joined(separator: ";"))"
     }
 }
 

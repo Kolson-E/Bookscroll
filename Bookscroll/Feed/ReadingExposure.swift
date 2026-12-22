@@ -137,6 +137,9 @@ final class ScrollMotionView: UIView {
         while let view = candidate, !(view is UIScrollView) { candidate = view.superview }
         guard let found = candidate as? UIScrollView, found !== scrollView else { return }
         scrollView = found
+        #if DEBUG
+        if FeedProbe.isRequested { FeedProbe.shared.scrollView = found }
+        #endif
         observation = found.observe(\.contentOffset, options: [.new]) { [weak self] _, change in
             guard let offset = change.newValue?.y else { return }
             MainActor.assumeIsolated { self?.onOffset?(offset) }

@@ -1455,14 +1455,19 @@ final class BookscrollUITests: XCTestCase {
             }
             var flicks = 0
             while (feedProbe(app)["dropped"] ?? 0) == 0 && flicks < 60 {
-                for _ in 0..<6 { app.swipeUp(velocity: .fast) }
-                flicks += 6
-                // The feed takes posts off 1.5 s after it stands still.
+                // The feed takes posts off 1.5 s after it stands still. Near the 90 posts it
+                // stands still after each flick, so no flick moves the posts while they are measured.
+                let count = flicks < 24 ? 6 : 1
+                for _ in 0..<count { app.swipeUp(velocity: .fast) }
+                flicks += count
                 RunLoop.current.run(until: Date().addingTimeInterval(3))
             }
             let after = feedProbe(app)
+            let text = app.descendants(matching: .any).matching(identifier: "debug.feedProbe").firstMatch.value as? String ?? ""
+            print("DEBUG: long session \(mode): drop log \(text.components(separatedBy: " dropLog=").last?.components(separatedBy: " log=").first ?? "")")
             print("DEBUG: long session \(mode): \(Int(after["dropped"] ?? 0)) posts off the list after \(flicks) flicks, shift \(Int(after["dropShift"] ?? -1)) pt, longest frame \(Int(after["longest"] ?? 0)) ms")
             XCTAssertGreaterThan(after["dropped"] ?? 0, 0, "\(mode): posts left the list")
+            XCTAssertGreaterThan(after["dropFrames"] ?? 0, 10, "\(mode): the posts on screen were measured")
             XCTAssertLessThanOrEqual(after["dropShift"] ?? 1000, 1, "\(mode): the posts on screen did not move")
             var back = after
             for _ in 0..<(flicks / 6 + 2) where (back["restored"] ?? 0) < (after["dropped"] ?? 0) {
