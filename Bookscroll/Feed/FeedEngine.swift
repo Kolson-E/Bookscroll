@@ -139,6 +139,65 @@ struct FeedPost: Identifiable, Equatable {
     }
 }
 
+/// A post that was taken off the top of a long feed: what is needed to make the same post again
+/// from the library, without its text.
+struct PassedPost {
+    /// Shares its characters with `FeedEngine.shownIDs`.
+    let id: String
+    let bookID: UUID
+    let style: PostStyle
+    let index: Int
+    let charStart: Int
+    let charEnd: Int
+    let part: Int
+    let partCount: Int
+    let startsChapter: Bool
+    let hasChapterHeader: Bool
+    let startsBook: Bool
+    let continuesThread: Bool
+    let threadContinuesBelow: Bool
+
+    init(_ post: FeedPost) {
+        id = post.id
+        bookID = post.bookID
+        style = post.segment.style
+        index = post.segment.index
+        charStart = post.segment.charStart
+        charEnd = post.segment.charEnd
+        part = post.part
+        partCount = post.partCount
+        startsChapter = post.startsChapter
+        hasChapterHeader = post.chapterHeader != nil
+        startsBook = post.startsBook
+        continuesThread = post.continuesThread
+        threadContinuesBelow = post.threadContinuesBelow
+    }
+
+    /// The post again, from its whole segment.
+    func post(from segment: SegmentRecord, book: FeedBook, mode: FeedMode) -> FeedPost {
+        var own = segment
+        if partCount > 1 {
+            // As `PostPiece.pieces` cut it.
+            let text = segment.text as NSString
+            let start = min(max(0, charStart - segment.charStart), text.length)
+            let end = part == partCount ? text.length : min(max(start, charEnd - segment.charStart), text.length)
+            own = SegmentRecord(
+                bookID: segment.bookID, style: segment.style, index: segment.index,
+                charStart: charStart, charEnd: charEnd, chapter: segment.chapter,
+                text: text.substring(with: NSRange(location: start, length: end - start)).trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+        var post = FeedPost(segment: own, book: book, showsThreadButton: mode.interleaves, part: part, partCount: partCount)
+        post.chapterInTitle = mode.readsInOrder
+        post.startsChapter = startsChapter
+        post.chapterHeader = hasChapterHeader ? segment.chapter : nil
+        post.startsBook = startsBook
+        post.continuesThread = continuesThread
+        post.threadContinuesBelow = threadContinuesBelow
+        return post
+    }
+}
+
 /// A segment to show: the whole segment, or one part of it.
 struct PostPiece: Equatable {
     let segment: SegmentRecord
@@ -206,6 +265,9 @@ final class FeedEngine {
     private(set) var books: [UUID: FeedBook] = [:]
     private var bookOrder: [UUID] = []
     private(set) var posts: [FeedPost] = []
+    /// The posts above `posts` that a long session took off the list (`dropPassed`), oldest
+    /// first. `loadEarlier` brings them back.
+    private(set) var passed: [PassedPost] = []
     private(set) var isAtEnd = false
     private(set) var shownIDs: Set<String> = []
 
@@ -236,7 +298,7 @@ final class FeedEngine {
     /// One book mode: the post that marks where the reader was, once earlier posts sit above it
     /// (the feed draws a faint line on top of it). Nil while it is the first post, and in Mix.
     var resumeLineID: String? {
-        guard let resumePostID, posts.first?.id != resumePostID, positionByID[resumePostID] != nil else { return nil }
+        guard let resumePostID, posts.first?.id != resumePostID || !passed.isEmpty, positionByID[resumePostID] != nil else { return nil }
         return resumePostID
     }
     /// Books whose last post was shown since the last `takeCompletedBooks()`.
@@ -301,16 +363,19 @@ final class FeedEngine {
         }
     }
 
-    /// One book and plan mode: the list does not start at the beginning of the book, so
-    /// earlier posts can go above it.
+    /// Earlier posts can go above the list: posts that `dropPassed` took off it, or, in One
+    /// book and plan mode, the text before a list that does not start at the beginning of the
+    /// book.
     var hasEarlierPosts: Bool {
+        if !passed.isEmpty { return true }
         guard earlierBook != nil, let first = posts.first else { return false }
         return first.segment.charStart > 0
     }
 
     /// One book mode: there are earlier posts in the first post's own chapter, so scrolling up
-    /// can go back to the start of the chapter.
+    /// can go back to the start of the chapter. Posts that were on the list before always count.
     var hasEarlierPostsInChapter: Bool {
+        if !passed.isEmpty { return true }
         guard hasEarlierPosts, let bookID = earlierBook, let book = books[bookID], let first = posts.first else { return false }
         if first.part > 1 { return true }
         guard first.segment.index > 0,
@@ -324,9 +389,11 @@ final class FeedEngine {
     /// default); without it ("Scroll back through the book") it goes on to the start of the
     /// book. They count as already shown, because they are behind the reader's place, so the
     /// place never moves back and reading time is not counted again.
+    /// Posts that `dropPassed` took off the list come back first, in every mode.
     /// Returns the number of posts added.
     @discardableResult
     func loadEarlier(_ count: Int = FeedEngine.pageSize, withinChapter: Bool = false) -> Int {
+        if !passed.isEmpty { return restorePassed(count) }
         guard hasEarlierPosts, let bookID = earlierBook, let book = books[bookID], let first = posts.first else { return 0 }
         let bookStyle = first.segment.style
         let chapter = first.segment.chapter
@@ -401,6 +468,55 @@ final class FeedEngine {
         return added.count
     }
 
+    // MARK: Long sessions
+
+    /// Takes the posts more than `count` above the post `id` off the list, so the list stays
+    /// short however long the session is. Only posts that count as shown go. They come back
+    /// with `loadEarlier`. Returns their ids.
+    @discardableResult
+    func dropPassed(above id: String, keeping count: Int) -> [String] {
+        guard let top = positionByID[id] else { return [] }
+        let drop = min(top, shownPrefix) - max(0, count)
+        guard drop > 0 else { return [] }
+        let dropped = posts[..<drop].map(PassedPost.init)
+        passed += dropped
+        posts.removeFirst(drop)
+        rebuildPostIndex()
+        return dropped.map(\.id)
+    }
+
+    /// Where the last `count` posts taken off the list are, so they can be read ahead.
+    func passedPlaces(last count: Int) -> [SegmentPlace] {
+        places(of: passed.suffix(count))
+    }
+
+    private func places(of posts: ArraySlice<PassedPost>) -> [SegmentPlace] {
+        var seen = Set<Int64>()
+        return posts.compactMap { post in
+            guard let book = books[post.bookID] else { return nil }
+            let place = SegmentPlace(book: book, style: post.style, index: post.index)
+            return seen.insert(place.key).inserted ? place : nil
+        }
+    }
+
+    /// Puts up to `count` of the posts taken off the list back on top of it, as they were.
+    private func restorePassed(_ count: Int) -> Int {
+        let batch = passed.suffix(max(1, count))
+        let places = places(of: batch)
+        let records = source.segments(at: places)
+        // The library gave nothing at all: the posts stay where they are for the next try.
+        guard !records.isEmpty else { return 0 }
+        let restored = batch.compactMap { post -> FeedPost? in
+            guard let book = books[post.bookID],
+                  let record = records[SegmentPlace(book: book, style: post.style, index: post.index).key] else { return nil }
+            return post.post(from: record, book: book, mode: mode)
+        }
+        passed.removeLast(batch.count)
+        posts = restored + posts
+        rebuildPostIndex()
+        return restored.count
+    }
+
     /// Every segment from `start` up to (not with) `end`. A source may answer in parts (the
     /// prefetcher gives what it has in memory, or a few at a time), so it is asked again until
     /// the range is full: a part taken for the whole would leave text out of the feed.
@@ -419,7 +535,7 @@ final class FeedEngine {
     /// One book and plan mode: the book and segment of the first post, when there is text
     /// before it, so the posts above can be read ahead.
     var earliestPlace: (book: FeedBook, style: PostStyle, index: Int)? {
-        guard hasEarlierPosts, let bookID = earlierBook, let book = books[bookID], let first = posts.first else { return nil }
+        guard passed.isEmpty, hasEarlierPosts, let bookID = earlierBook, let book = books[bookID], let first = posts.first else { return nil }
         return (book, first.segment.style, first.segment.index)
     }
 
@@ -466,6 +582,7 @@ final class FeedEngine {
     func refresh(seed: UInt64, leadingBook: UUID? = nil) {
         rng = SeededGenerator(seed: seed)
         posts = []
+        passed = []
         positionByID = [:]
         shownPrefix = 0
         buffers = [:]
@@ -508,6 +625,7 @@ final class FeedEngine {
             previousChapter[id] = nil
         }
         bookOrder.removeAll { removed.contains($0) }
+        if !removed.isEmpty { passed.removeAll { removed.contains($0.bookID) } }
         for book in newBooks {
             if let current = books[book.id] {
                 // New details, Mix settings and finish date; the feed keeps its own place.

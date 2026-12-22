@@ -64,6 +64,15 @@ final class FeedViewModel {
     /// Posts put above the list at a time: more than one flick passes.
     static let earlierPageSize = 60
     static let earlierStillTime: TimeInterval = 0.15
+    /// Long sessions: once more than `droppedAbove` posts are above the one at the top of the
+    /// screen, the list keeps only the nearest `keptAbove` (more than `earlierMargin`). The
+    /// others come back before the reader scrolls up to them. A list that only grew made each
+    /// new page slower.
+    static var keptAbove = 300
+    static var droppedAbove = 500
+    /// Leaving the feed: the place is saved this long after the other tab came on screen.
+    static let saveDelay: TimeInterval = 0.6
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// Time for a list that was just built to come on screen, before posts go above it.
     static let earlierStartDelay: TimeInterval = 0.1
     @ObservationIgnored private var earlierTask: Task<Void, Never>?
@@ -172,7 +181,7 @@ final class FeedViewModel {
     /// Loads earlier posts as soon as the feed stands still, long before the reader comes to
     /// the first post. Posts put above the list in the middle of a flick make it stutter.
     private func loadEarlierWhenStill() {
-        guard mode.readsInOrder, earlierTask == nil, engine?.hasEarlierPosts == true else { return }
+        guard earlierTask == nil, engine?.hasEarlierPosts == true else { return }
         earlierTask = Task { @MainActor [weak self] in
             while let self, !Task.isCancelled {
                 let still = self.now() - self.lastMotion
@@ -204,25 +213,49 @@ final class FeedViewModel {
 
     /// Reads the posts before the first one in the background (see `loadEarlier`).
     private func prepareEarlier() {
+        if let engine, !engine.passed.isEmpty {
+            prefetcher.prepare(at: engine.passedPlaces(last: Self.earlierPageSize * 2))
+            return
+        }
         guard mode.readsInOrder, let place = engine?.earliestPlace else { return }
         prefetcher.prepareEarlier(book: place.book, style: place.style, before: place.index, count: Self.earlierPageSize * 2)
     }
 
     /// One book mode: puts earlier posts above the list, back to the start of the chapter (or
     /// of the book with "Scroll back through the book"), and keeps the post at the top of the
-    /// screen where it is.
+    /// screen where it is. In every mode, posts that a long session took off the list come
+    /// back first.
     func loadEarlier() {
-        guard let engine, mode.readsInOrder else { return }
+        guard let engine else { return }
         let wholeBook = scrollsBack()
         guard wholeBook ? engine.hasEarlierPosts : engine.hasEarlierPostsInChapter else { return }
         let top = scrolledID
+        let waiting = engine.passed.count
         let added = engine.loadEarlier(Self.earlierPageSize, withinChapter: !wholeBook)
         guard added > 0 else { return }
         // This load is the one a waiting task was for.
         cancelEarlier()
+        FeedBuildCount.restored(waiting - engine.passed.count)
         sync(new: engine.posts[..<added])
         scrolledID = top
         prepareEarlier()
+    }
+
+    /// Takes the posts far above the screen off the list (see `keptAbove`). Only while the feed
+    /// stands still, like the posts that go above it.
+    func dropPassedPosts() {
+        guard let engine, let top = scrolledID, let index = engine.index(ofPost: top), index > Self.droppedAbove,
+              now() - lastMotion >= Self.earlierStillTime else { return }
+        let dropped = engine.dropPassed(above: top, keeping: Self.keptAbove)
+        guard !dropped.isEmpty else { return }
+        cancelEarlier()
+        // Their lines are counted again when they come back.
+        preparedIDs.subtract(dropped)
+        exposure.forget(dropped)
+        sync(new: [])
+        scrolledID = top
+        prepareEarlier()
+        FeedBuildCount.dropped(dropped.count)
     }
 
     /// Called when the top visible post changes. That post and all posts above it count as shown.
@@ -284,21 +317,42 @@ final class FeedViewModel {
             guard let self else { return }
             self.settleTask = nil
             self.applyPending()
+            self.dropPassedPosts()
         }
     }
 
-    /// Applies what the swipe changed now (the app leaves the front or the feed tab, the feed
-    /// is rebuilt, tests).
+    /// Applies and saves what the swipe changed now (the app leaves the front, the feed is
+    /// rebuilt, tests).
     func settleNow() {
+        if let task = settleTask {
+            task.cancel()
+            settleTask = nil
+            applyPending()
+        } else if saveTask != nil {
+            save()
+        }
+    }
+
+    /// The reader goes to another tab: it shows what the swipe changed at once, and the library
+    /// is saved when the tab is on screen, so the tab does not wait for the disk. `settleNow`
+    /// (the app leaves the front) does not wait.
+    func settleAndSaveLater() {
         guard let task = settleTask else { return }
         task.cancel()
         settleTask = nil
-        applyPending()
+        applyPending(savesLater: true)
+    }
+
+    private func save() {
+        saveTask?.cancel()
+        saveTask = nil
+        store.save()
+        onSettled?()
     }
 
     /// The feed stood still: the places, the stats steps and the finished books of the swipe
     /// go into the library, which is saved.
-    private func applyPending() {
+    private func applyPending(savesLater: Bool = false) {
         if let book = pendingTopBook {
             defaults.set(book.uuidString, forKey: Self.mixTopBookKey)
         }
@@ -311,8 +365,13 @@ final class FeedViewModel {
         }
         for step in reads { onRead?(step.reads, step.readCharacters, step.date) }
         if !finished.isEmpty { onReachedEnd?(finished) }
-        store.save()
-        onSettled?()
+        guard savesLater else { return save() }
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.saveDelay))
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
     }
 
     private func discardPending() {

@@ -1439,6 +1439,44 @@ final class BookscrollUITests: XCTestCase {
         }
     }
 
+    /// A long session takes the posts far above off the list (here after 90 posts, not 500):
+    /// the posts on screen do not move, and the others are back when the reader scrolls up.
+    func testALongSessionKeepsThePlaceOnScreen() {
+        for mode in ["mix", "one book"] {
+            let app = launch(
+                sampleBooks: false,
+                extra: ["-UITestTallPosts", "-UITestShortFeed", "-UITestFeedProbe", "-UITestHideBars", "-wordLimit", "0"],
+                stopOnFailure: false
+            )
+            XCTAssertTrue(firstPost(app).waitForExistence(timeout: 20))
+            if mode == "one book" {
+                openToolbarMenu(app, "Feed mode", choice: "The Tall Tale").tap()
+                XCTAssertTrue(app.navigationBars["The Tall Tale"].waitForExistence(timeout: 5))
+            }
+            var flicks = 0
+            while (feedProbe(app)["dropped"] ?? 0) == 0 && flicks < 60 {
+                for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+                flicks += 6
+                // The feed takes posts off 1.5 s after it stands still.
+                RunLoop.current.run(until: Date().addingTimeInterval(3))
+            }
+            let after = feedProbe(app)
+            print("DEBUG: long session \(mode): \(Int(after["dropped"] ?? 0)) posts off the list after \(flicks) flicks, shift \(Int(after["dropShift"] ?? -1)) pt, longest frame \(Int(after["longest"] ?? 0)) ms")
+            XCTAssertGreaterThan(after["dropped"] ?? 0, 0, "\(mode): posts left the list")
+            XCTAssertLessThanOrEqual(after["dropShift"] ?? 1000, 1, "\(mode): the posts on screen did not move")
+            var back = after
+            for _ in 0..<(flicks / 6 + 2) where (back["restored"] ?? 0) < (after["dropped"] ?? 0) {
+                for _ in 0..<6 { app.swipeDown(velocity: .fast) }
+                RunLoop.current.run(until: Date().addingTimeInterval(1))
+                back = feedProbe(app)
+            }
+            print("DEBUG: long session \(mode): back, jumps \(Int((back["jumps"] ?? 0) - (after["jumps"] ?? 0))), frames \(Int((back["frames"] ?? 0) - (after["frames"] ?? 0))), back on the list \(Int(back["restored"] ?? 0))")
+            XCTAssertEqual(back["jumps"], after["jumps"], "\(mode): no post changed its height on screen")
+            XCTAssertGreaterThanOrEqual(back["restored"] ?? 0, after["dropped"] ?? 1, "\(mode): every post is back")
+            app.terminate()
+        }
+    }
+
     /// From the feed to the reading list, again and again, with every book of a large library
     /// in it: from the feed menu and from the Shelves tab, after the bars were away.
     func testTheReadingListOpensEveryTimeFromTheFeed() {

@@ -84,10 +84,28 @@ final class OpeningCostTests: XCTestCase {
     func testChooseBooksSortsTheLibraryOnce() throws {
         let (container, ids) = try makeLibrary(count: 1000)
         let app = AppModel(container: container)
-        WorkCount.arrangements = 0
+        WorkCount.librarySorts = 0
         let time = show(ChooseFeedBooksSheet(initial: Array(ids.prefix(3)), onChoose: { _ in }).environment(app))
-        print("SCALE: Choose Books with 1000 books: shown in \(milliseconds(time)) ms, library sorted \(WorkCount.arrangements) times")
-        XCTAssertEqual(WorkCount.arrangements, 1)
+        print("SCALE: Choose Books with 1000 books: shown in \(milliseconds(time)) ms, library sorted \(WorkCount.librarySorts) times")
+        XCTAssertEqual(WorkCount.librarySorts, 1)
+    }
+
+    /// A tick or a letter in the search field does not sort again; a new title or book does.
+    func testTheSortedLibraryFollowsTheLibrary() throws {
+        let (container, ids) = try makeLibrary(count: 50)
+        let app = AppModel(container: container)
+        let sorted = SortedLibrary()
+        WorkCount.librarySorts = 0
+        func titles() -> [String] { sorted.items(app.store.allBooks(), version: app.libraryVersion).map(\.book.title) }
+        let first = titles()
+        XCTAssertEqual(first, LibraryArrangement.arrange(app.store.allBooks(), sort: .title).map(\.title))
+        for _ in 0..<10 { _ = titles() }
+        XCTAssertEqual(WorkCount.librarySorts, 1)
+        app.editDetails(bookID: ids[7], title: "Aardvark", author: "")
+        XCTAssertEqual(titles().first, "Aardvark")
+        app.store.markForDeletion(id: ids[7])
+        XCTAssertEqual(titles().count, 49)
+        XCTAssertEqual(WorkCount.librarySorts, 3)
     }
 
     /// Short books one after another, read without a pause: the next book is always in memory.

@@ -220,7 +220,7 @@ final class AppModel {
 
     var selectedTab: Tab = .feed {
         // What the last swipe changed is shown in the other tabs at once.
-        didSet { if oldValue == .feed && selectedTab != .feed { feed.settleNow() } }
+        didSet { if oldValue == .feed && selectedTab != .feed { feed.settleAndSaveLater() } }
     }
     /// Shows the Files picker. The Library toolbar and both empty states set it.
     var isImporterPresented = false

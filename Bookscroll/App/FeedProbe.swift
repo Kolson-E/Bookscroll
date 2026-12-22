@@ -10,6 +10,8 @@ import UIKit
 /// - `jumps`: frames in which posts on screen moved by different amounts, so one of them grew
 ///   or shrank under the reader's eyes. In a plain scroll every post moves by the same amount.
 /// - `gaps`: frames that came late while the feed moved.
+/// - `dropped`: posts a long session took off the top of the list; `dropShift`: the most a post
+///   on screen moved when that happened, in points; `restored`: posts put back.
 /// - `rows`, `lists`: how many times a post row and the feed's list were built again.
 @MainActor
 final class FeedProbe {
@@ -28,11 +30,31 @@ final class FeedProbe {
     private(set) var longestGap: CFTimeInterval = 0
     private(set) var rows = 0
     private(set) var lists = 0
+    private(set) var dropped = 0
+    private(set) var dropShift: CGFloat = 0
+    private(set) var restored = 0
     /// The last jumps: rows and lists built by then, and the place and height of each post before and after.
     private(set) var jumpLog: [String] = []
 
     static func rowBuilt() { if isRequested { shared.rows += 1 } }
     static func listBuilt() { if isRequested { shared.lists += 1 } }
+
+    static func postsRestored(_ count: Int) { if isRequested { shared.restored += count } }
+
+    static func postsDropped(_ count: Int) {
+        guard isRequested else { return }
+        shared.dropped += count
+        // Where the posts on screen are now, and once the shorter list is drawn.
+        let height = UIScreen.main.bounds.height
+        let before = shared.tops.filter { $0.value.maxY > 0 && $0.value.minY < height }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            for (id, frame) in before {
+                // A post that is gone from the screen moved at least by the screen.
+                let shift = shared.tops[id].map { abs($0.minY - frame.minY) } ?? height
+                shared.dropShift = max(shared.dropShift, shift)
+            }
+        }
+    }
 
     func place(_ id: String, _ frame: CGRect) {
         tops[id] = frame
@@ -73,7 +95,7 @@ final class FeedProbe {
     }
 
     var report: String {
-        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists) log=\(jumpLog.joined(separator: ";"))"
+        "frames=\(frames) jumps=\(jumps) largest=\(Int(largestJump)) gaps=\(gaps) longest=\(Int(longestGap * 1000)) rows=\(rows) lists=\(lists) dropped=\(dropped) dropShift=\(Int(dropShift.rounded())) restored=\(restored) log=\(jumpLog.joined(separator: ";"))"
     }
 }
 
@@ -148,6 +170,18 @@ enum FeedBuildCount {
     @inline(__always) static func list() {
         #if DEBUG
         FeedProbe.listBuilt()
+        #endif
+    }
+
+    @inline(__always) static func dropped(_ count: Int) {
+        #if DEBUG
+        FeedProbe.postsDropped(count)
+        #endif
+    }
+
+    @inline(__always) static func restored(_ count: Int) {
+        #if DEBUG
+        FeedProbe.postsRestored(count)
         #endif
     }
 }

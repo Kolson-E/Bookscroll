@@ -25,6 +25,9 @@ enum UITestSupport {
     /// reader in the middle of it: for the scroll-up test.
     static let tallPostsArgument = "-UITestTallPosts"
     static let tallPostsTitle = "The Tall Tale"
+    /// The feed takes posts off the top of the list after 90 posts, not 500: for the test of
+    /// long sessions.
+    static let shortFeedArgument = "-UITestShortFeed"
     // Settings can be given as launch arguments, for example `-appTheme light`: UserDefaults
     // reads them before the stored values.
 
@@ -33,6 +36,10 @@ enum UITestSupport {
         guard arguments.contains(inMemoryArgument) else { return nil }
         for key in ["postStyle", "feedMode", "singleBookID", "feedShelfID", FeedModeChoice.chosenBooksKey, ReadingListStore.key, ReadingPlanStore.key, ReadingPlanStore.importsKey, FeedModeChoice.planIDKey, "savedFilter", "savedBookmarkColor", "shareCardStyle", "shareCardTheme", "librarySort", "libraryStatus", "libraryFormat", FeedViewModel.mixTopBookKey, FocusFeed.key] + AppSettings.Key.all + FolderSync.Key.all + BookFinder.Key.all {
             UserDefaults.standard.removeObject(forKey: key)
+        }
+        if arguments.contains(shortFeedArgument) {
+            FeedViewModel.keptAbove = 60
+            FeedViewModel.droppedAbove = 90
         }
         // Book pictures go to an empty temporary folder.
         let images = FileManager.default.temporaryDirectory.appendingPathComponent("UITestBookImages", isDirectory: true)

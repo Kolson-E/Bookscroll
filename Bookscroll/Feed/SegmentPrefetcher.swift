@@ -12,6 +12,8 @@ import SwiftData
 ///   come next. When the feed opens, the first few posts of every book in it are read in the
 ///   background (up to `warmBookLimit` books); a book whose posts run low gets its next posts
 ///   read in the background too.
+/// - A reading plan reads its books one after another: the first posts of the books after the
+///   one being read are in memory before it ends, however short they are.
 ///
 /// A request that finds nothing in memory still reads the library at once (a miss), as before.
 /// Books outside the feed always read from the library.
@@ -80,6 +82,18 @@ final class SegmentPrefetcher: SegmentSource {
     private var generation = 0
     private var warming = 0
 
+    /// Reading plan: every book of the plan, in order; the ones still to read, in order; and
+    /// the furthest one the feed has asked for.
+    private var planIDs: [UUID] = []
+    private var planBooks: [FeedBook] = []
+    private var planReached: UUID?
+
+    /// Posts a long session took off the feed, read again before the reader scrolls back to
+    /// them (`prepare(at:)`), by `SegmentPlace.key`.
+    private var held: [Int64: SegmentRecord] = [:]
+    private var heldKeys: Set<Int64> = []
+    private var holding = 0
+
     /// Called on the main thread with the posts of each background batch.
     var onPrefetched: (([SegmentRecord]) -> Void)?
     /// Requests answered from memory, and requests that needed the library (tests, logs).
@@ -115,6 +129,14 @@ final class SegmentPrefetcher: SegmentSource {
         if !isMixed || self.style != style { clear() }
         isMixed = true
         self.style = style
+        if case let .plan(selection) = mode {
+            planReached = nil
+            candidates = []
+            setPlan(selection, books: books, startsAgain: true)
+            return
+        }
+        planIDs = []
+        planBooks = []
         let feedBooks = Self.feedBooks(of: mode, in: books, now: now)
         candidates = Set(feedBooks.map(\.id))
         plan = Self.mixPlan(books: candidates.count)
@@ -135,6 +157,11 @@ final class SegmentPrefetcher: SegmentSource {
     /// posts of new ones.
     func booksChanged(mode: FeedMode, books: [FeedBook], now: Date = .now) {
         guard isMixed, let style else { return }
+        if case let .plan(selection) = mode {
+            candidates.formIntersection(books.map(\.id))
+            setPlan(selection, books: books)
+            return
+        }
         let current = Set(Self.feedBooks(of: mode, in: books, now: now).map(\.id))
         let added = current.subtracting(candidates)
         candidates = current
@@ -148,10 +175,107 @@ final class SegmentPrefetcher: SegmentSource {
         lanes = [:]
         candidates = []
         warming = 0
+        planIDs = []
+        planBooks = []
+        planReached = nil
+        held = [:]
+        heldKeys = []
+        holding = 0
+    }
+
+    // MARK: Reading plan
+
+    /// The plan's books still to read, in order.
+    static func openBooks(of plan: PlanSelection, in books: [FeedBook]) -> [FeedBook] {
+        let byID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return plan.bookIDs.compactMap { byID[$0] }.filter { !$0.isFinished }
+    }
+
+    /// The book at `index` and the books after it that hold the next two pages of posts, at
+    /// least one: a page can run through several short books at once.
+    static func planWindow(_ books: [FeedBook], from index: Int, style: PostStyle) -> [FeedBook] {
+        guard books.indices.contains(index) else { return [] }
+        var window = [books[index]]
+        var posts = 0
+        for book in books[(index + 1)...] {
+            guard posts < FeedEngine.pageSize * 2 else { break }
+            posts += book.segmentCount(book.effectiveStyle(style))
+            window.append(book)
+        }
+        return window
+    }
+
+    private func setPlan(_ selection: PlanSelection, books: [FeedBook], startsAgain: Bool = false) {
+        planIDs = selection.bookIDs
+        planBooks = Self.openBooks(of: selection, in: books)
+        // One book is read at a time, whatever number of books is in memory.
+        plan = Self.mixPlan(books: 2)
+        let reached = planReached.flatMap { id in planBooks.firstIndex { $0.id == id } } ?? 0
+        reachPlanBook(at: reached, startsAgain: startsAgain)
+    }
+
+    /// The feed reads the plan's book at `index` now: reads the first posts of the books after
+    /// it, and forgets the posts of books more than one back. (Scrolling back to those reads
+    /// them again in the background.) `startsAgain`: a new feed, which starts at the books'
+    /// places; otherwise a book the feed reads already gets its next posts by `refill`.
+    private func reachPlanBook(at index: Int, startsAgain: Bool = false) {
+        guard let style, planBooks.indices.contains(index) else { return }
+        let reached = planBooks[index].id
+        planReached = reached
+        let window = Self.planWindow(planBooks, from: index, style: style)
+        // Books already read stay candidates, for scrolling back.
+        candidates.formUnion(window.map(\.id))
+        var kept = Set(window.map(\.id))
+        if let place = planIDs.firstIndex(of: reached), place > 0 { kept.insert(planIDs[place - 1]) }
+        lanes = lanes.filter { kept.contains($0.key.bookID) }
+        warm(window.filter { !isWarm($0, style: style) && (startsAgain || !isStarted($0, style: style)) }, style: style)
+    }
+
+    /// The feed asked for posts of the book.
+    private func isStarted(_ book: FeedBook, style: PostStyle) -> Bool {
+        (lanes[Key(bookID: book.id, ordinal: book.ordinal, style: book.effectiveStyle(style))]?.frontier ?? 0) > 0
+    }
+
+    // MARK: Long sessions
+
+    /// Reads these posts in the background, so `segments(at:)` finds them in memory. Posts
+    /// asked for before and not again are forgotten.
+    func prepare(at places: [SegmentPlace]) {
+        heldKeys = Set(places.map(\.key))
+        held = held.filter { heldKeys.contains($0.key) }
+        let missing = places.map(\.key).filter { held[$0] == nil }
+        guard !missing.isEmpty else { return }
+        holding += 1
+        let generation = generation
+        let container = container
+        queue.async { [weak self] in
+            let read = SegmentQuery.segments(at: missing, in: ModelContext(container))
+            DispatchQueue.main.async {
+                guard let self, self.generation == generation else { return }
+                self.holding = max(0, self.holding - 1)
+                for (key, record) in read where self.heldKeys.contains(key) { self.held[key] = record }
+                self.onPrefetched?(Array(read.values))
+            }
+        }
+    }
+
+    func segments(at places: [SegmentPlace]) -> [Int64: SegmentRecord] {
+        var result: [Int64: SegmentRecord] = [:]
+        var missing: [SegmentPlace] = []
+        for place in places {
+            if let record = held[place.key] { result[place.key] = record } else { missing.append(place) }
+        }
+        if missing.isEmpty {
+            hits += 1
+        } else {
+            misses += 1
+            result.merge(store.segments(at: missing)) { first, _ in first }
+        }
+        return result
     }
 
     /// True while a background batch is being read.
-    var isLoading: Bool { warming > 0 || lanes.values.contains { $0.loading || $0.loadingEarlier } }
+    var isLoading: Bool { warming > 0 || holding > 0 || lanes.values.contains { $0.loading || $0.loadingEarlier } }
 
     /// Posts kept in memory now.
     var keptCount: Int { lanes.values.reduce(0) { $0 + $1.records.count } }
@@ -175,17 +299,18 @@ final class SegmentPrefetcher: SegmentSource {
             let next = open[(current + 1)...].first { !$0.isEmpty } ?? []
             return open[current] + next
         case let .plan(plan):
-            // The book the plan reads now and the next one, so the next book's first posts
-            // are ready when the current book ends.
-            let byID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            let open = plan.bookIDs.compactMap { byID[$0] }.filter { !$0.isFinished }
-            return Array(open.prefix(2))
+            return openBooks(of: plan, in: books)
         }
     }
 
     // MARK: SegmentSource
 
     func segments(book: FeedBook, style: PostStyle, from index: Int, limit: Int) -> [SegmentRecord] {
+        if !planBooks.isEmpty, book.id != planReached,
+           let next = planBooks.firstIndex(where: { $0.id == book.id }),
+           next > (planBooks.firstIndex { $0.id == planReached } ?? -1) {
+            reachPlanBook(at: next)
+        }
         guard candidates.contains(book.id), index >= 0, limit > 0 else {
             return store.segments(book: book, style: style, from: index, limit: limit)
         }

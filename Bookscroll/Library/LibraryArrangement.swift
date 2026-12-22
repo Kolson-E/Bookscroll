@@ -116,7 +116,6 @@ enum LibraryArrangement {
         status: LibraryStatusFilter = .all,
         format: LibraryFormatFilter = .all
     ) -> [B] {
-        WorkCount.arrangements += 1
         let kept = books.filter { status.includes($0) && format.includes($0) }
         // Keys are computed once per book, not once per comparison.
         let keyed = kept.map { (book: $0, title: titleKey($0.title), author: authorKey($0.author)) }
@@ -195,5 +194,32 @@ enum LibraryArrangement {
     private static func isSuffix(_ word: String) -> Bool {
         let bare = word.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".,"))
         return ["jr", "sr", "ii", "iii", "iv", "phd", "md"].contains(bare)
+    }
+}
+
+/// The library by title, for the sheets that choose books. It is sorted once and again only
+/// when a book was added, removed or renamed: a tick or a letter in the search field draws the
+/// sheet again, and sorting a large library each time made every tick slow.
+@MainActor
+final class SortedLibrary {
+    struct Item: Identifiable {
+        let id: UUID
+        let book: Book
+    }
+
+    private var items: [Item] = []
+    private var source: [ObjectIdentifier] = []
+    private var version: Int?
+
+    /// `version`: `AppModel.libraryVersion`, which changes when a book's details change.
+    func items(_ books: [Book], version: Int) -> [Item] {
+        let source = books.map { ObjectIdentifier($0) }
+        if version != self.version || source != self.source {
+            WorkCount.librarySorts += 1
+            items = LibraryArrangement.arrange(books, sort: .title).map { Item(id: $0.id, book: $0) }
+            self.source = source
+            self.version = version
+        }
+        return items
     }
 }
