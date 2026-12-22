@@ -182,6 +182,19 @@ final class BookscrollUITests: XCTestCase {
 
     // MARK: Import entry points
 
+    func testALibraryThatCannotOpenShowsAMessage() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestDamagedStore"]
+        app.launch()
+        let message = app.descendants(matching: .any)["library.unavailable"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
+        screenshot("00-library-unavailable")
+        app.buttons["library.unavailable.retry"].firstMatch.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "Still damaged: the message stays")
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
     func testEmptyLibraryAndFeedOpenTheFilesPicker() {
         let app = launch(sampleBooks: false)
         let feedImport = app.buttons["feed.empty.import"]
@@ -1024,6 +1037,18 @@ final class BookscrollUITests: XCTestCase {
         tab(app, "Feed")
         XCTAssertTrue(openToolbarMenu(app, "Feed mode", choice: firstTitle).exists)
         XCTAssertFalse(menuChoice(app, secondTitle).exists, "The deleted book left the feed")
+    }
+
+    func testAFileWithAnotherTextReplacesABookOnlyWhenConfirmed() {
+        let app = launch(sampleBooks: true, extra: ["-UITestReplacementPrompt"])
+        let alert = app.alerts["Replace \u{201C}\(firstTitle)\u{201D}?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 15))
+        XCTAssertTrue(alert.buttons["Keep Old Book"].exists)
+        screenshot("09-replace-different-book")
+        alert.buttons["Replace"].tap()
+        tab(app, "Library")
+        waitUntilGone(element(app, labelBeginsWith: "\(secondTitle), by"))
+        XCTAssertTrue(element(app, labelBeginsWith: "\(firstTitle), by").waitForExistence(timeout: 5), "The new file has the old details")
     }
 
     func testFinishFilterAndEditDetailsInLibrary() throws {

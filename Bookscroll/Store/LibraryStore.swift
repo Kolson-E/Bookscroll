@@ -27,6 +27,11 @@ final class LibraryStore: SegmentSource {
     /// title or state shows without a new read.
     private var cachedBooks: [Book]?
 
+    /// Books hidden for deletion in this run. A test once got such a book back from a fetch
+    /// while its rows were deleted in the background, so the lists do not rely on
+    /// `deletionPending` alone.
+    private var deletedIDs = Set<UUID>()
+
     /// Books in the library, newest first. Books being deleted are left out.
     func allBooks() -> [Book] {
         if let cachedBooks, cachedBooks.allSatisfy({ $0.modelContext != nil && !$0.deletionPending }) {
@@ -36,7 +41,7 @@ final class LibraryStore: SegmentSource {
             predicate: #Predicate { $0.deletionPending == false },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
-        let books = (try? context.fetch(descriptor)) ?? []
+        let books = ((try? context.fetch(descriptor)) ?? []).filter { !deletedIDs.contains($0.id) }
         for book in books { bookCache[book.id] = book }
         cachedBooks = books
         return books
@@ -127,6 +132,7 @@ final class LibraryStore: SegmentSource {
         let books = ids.compactMap { book(id: $0) }
         guard !books.isEmpty else { return }
         for book in books { book.deletionPending = true }
+        deletedIDs.formUnion(ids)
         cachedBooks = nil
         save()
     }
@@ -175,9 +181,10 @@ final class LibraryStore: SegmentSource {
 
     // MARK: Marks
 
+    /// Every mark, newest first. Marks of books being deleted are left out.
     func allMarks() -> [MarkRecord] {
         let descriptor = FetchDescriptor<Mark>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
-        return ((try? context.fetch(descriptor)) ?? []).map(MarkRecord.init)
+        return ((try? context.fetch(descriptor)) ?? []).map(MarkRecord.init).filter { !deletedIDs.contains($0.bookID) }
     }
 
     /// Adds a mark. A like (removed kind) is stored as a bookmark.

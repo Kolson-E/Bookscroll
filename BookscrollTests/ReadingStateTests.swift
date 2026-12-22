@@ -90,6 +90,148 @@ final class ReadingStateTests: XCTestCase {
         XCTAssertEqual(app.shelves.shelf(id: shelfID)?.bookIDs, [book.id])
     }
 
+    /// Ends when the queue is empty and the book's file has been replaced or refused.
+    private func replace(_ id: UUID, with url: URL, in app: AppModel, meanwhile: () -> Void = {}) async {
+        let finished = expectation(description: "queue finished")
+        app.importer.onQueueFinished = { finished.fulfill() }
+        app.replaceFile(of: id, with: url)
+        meanwhile()
+        await fulfillment(of: [finished], timeout: 60)
+    }
+
+    func testWhatTheReaderDoesDuringTheImportIsKept() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        let early = try XCTUnwrap(app.store.addMark(kind: .bookmark, bookID: oldID, charStart: 0, charEnd: 21))
+
+        // The import has read the file and stored the new book, and has not swapped them yet.
+        let swap = try XCTUnwrap(app.importer.onReplacementStored)
+        app.importer.onReplacementStored = { old, new, name in
+            XCTAssertEqual(app.store.allBooks().map(\.id), [oldID], "The new book is hidden until it replaces the old one")
+            app.store.addMark(kind: .highlight, bookID: oldID, charStart: 50, charEnd: 64)
+            app.store.deleteMarks(ids: [early.id])
+            app.store.setPosition(bookID: oldID, offset: 23)
+            try await swap(old, new, name)
+        }
+        await replace(oldID, with: try write(versionTwo, name: "Short v2.txt"), in: app)
+
+        let book = try XCTUnwrap(app.store.allBooks().first)
+        XCTAssertEqual(app.store.allBooks().count, 1)
+        XCTAssertNotEqual(book.id, oldID)
+        XCTAssertEqual(book.positionOffset, 49, "The place reached during the import")
+        XCTAssertEqual(app.store.allMarks().map { [$0.charStart, $0.charEnd] }, [[76, 90]],
+                       "The new highlight is there and the deleted bookmark is not")
+        XCTAssertTrue(app.replacementPrompts.isEmpty, "The same book is not asked about")
+    }
+
+    /// The library is read again while the old book's rows go in the background.
+    func testABookBeingDeletedNeverComesBackWhileTheLibraryReloads() async throws {
+        let container = try Fixtures.makeContainer()
+        let app = AppModel(container: container)
+        let kept = try Fixtures.writeBook(title: "Kept", paragraphs: 20, into: ModelContext(container))
+        for round in 0 ..< 20 {
+            let gone = try Fixtures.writeBook(title: "Gone \(round)", paragraphs: 60, seed: round + 2, into: ModelContext(container))
+            app.libraryDidChange()
+            app.store.addMark(kind: .highlight, bookID: gone, charStart: 0, charEnd: 20)
+            app.store.setPosition(bookID: gone, offset: 40)
+            let deletion = try XCTUnwrap(app.deleteBook(id: gone))
+            var done = false
+            Task { await deletion.value; done = true }
+            while !done {
+                app.store.invalidateBooks()
+                XCTAssertEqual(app.store.allBooks().map(\.id), [kept])
+                XCTAssertTrue(app.store.allMarks().isEmpty)
+                await Task.yield()
+            }
+            XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<Book>()), 1)
+        }
+    }
+
+    private let otherBook = "Whales sleep upright in the deep.\n\nTheir songs cross whole oceans at night.\n\nSailors once took them for islands."
+
+    func testADifferentBookIsAskedAboutAndCancelKeepsTheOldOne() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        app.store.setPosition(bookID: oldID, offset: 23)
+        app.store.addMark(kind: .highlight, bookID: oldID, charStart: 50, charEnd: 64)
+        await replace(oldID, with: try write(otherBook, name: "Whales.txt"), in: app)
+
+        let prompt = try XCTUnwrap(app.replacementPrompts.first)
+        XCTAssertEqual(prompt.oldID, oldID)
+        XCTAssertEqual(prompt.bookTitle, "Short")
+        XCTAssertTrue(app.importer.jobs.isEmpty)
+        XCTAssertEqual(app.store.allBooks().map(\.id), [oldID])
+
+        await app.answerReplacement(prompt, replace: false)?.value
+        XCTAssertTrue(app.replacementPrompts.isEmpty)
+        let books = try ModelContext(container).fetch(FetchDescriptor<Book>())
+        XCTAssertEqual(books.map(\.id), [oldID], "The new copy is gone")
+        XCTAssertEqual(books.first?.positionOffset, 23)
+        XCTAssertEqual(app.store.allMarks().map { [$0.charStart, $0.charEnd] }, [[50, 64]])
+        XCTAssertNil(app.errorMessage)
+        XCTAssertNil(app.answerReplacement(prompt, replace: true), "One answer counts")
+    }
+
+    func testADifferentBookReplacesTheOldOneWhenConfirmed() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        let shelfID = try XCTUnwrap(app.shelves.create(name: "Favourites", bookIDs: [oldID]))
+        await replace(oldID, with: try write(otherBook, name: "Whales.txt"), in: app)
+        let prompt = try XCTUnwrap(app.replacementPrompts.first)
+        // Highlighted while the question waits.
+        app.store.addMark(kind: .highlight, bookID: oldID, charStart: 50, charEnd: 64)
+
+        await app.answerReplacement(prompt, replace: true)?.value
+        XCTAssertNil(app.errorMessage)
+        XCTAssertEqual(app.store.allBooks().map(\.id), [prompt.newID])
+        XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<Book>()).map(\.id), [prompt.newID], "The old rows are gone")
+        XCTAssertEqual(app.store.book(id: prompt.newID)?.title, "Short", "The details stay")
+        XCTAssertEqual(app.store.allMarks().map(\.bookID), [prompt.newID])
+        XCTAssertEqual(app.shelves.shelf(id: shelfID)?.bookIDs, [prompt.newID])
+    }
+
+    func testClosingTheAppBeforeTheAnswerKeepsTheOldBook() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        await replace(oldID, with: try write(otherBook, name: "Whales.txt"), in: app)
+        XCTAssertEqual(app.replacementPrompts.count, 1)
+
+        let relaunched = AppModel(container: container)
+        for deletion in relaunched.resumedDeletions { await deletion.value }
+        XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<Book>()).map(\.id), [oldID])
+    }
+
+    func testABookDeletedDuringTheImportIsNotBroughtBack() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        let swap = try XCTUnwrap(app.importer.onReplacementStored)
+        app.importer.onReplacementStored = { old, new, name in
+            await app.deleteBook(id: oldID)?.value
+            try await swap(old, new, name)
+        }
+        await replace(oldID, with: try write(versionTwo, name: "Short v2.txt"), in: app)
+        XCTAssertEqual(app.importer.jobs.map(\.isFailed), [true], "The Library says why")
+        XCTAssertTrue(app.store.allBooks().isEmpty)
+    }
+
+    func testComparingTheTextOfTwoFiles() {
+        func text(_ seed: Int) -> String {
+            (0 ..< 400).map { "Line \($0 * seed) of book \(seed) has its own words." }.joined(separator: "\n\n")
+        }
+        let book = text(3)
+        XCTAssertEqual(BookComparison.sharedText(old: book, new: book), 1)
+        XCTAssertTrue(BookComparison.looksLikeTheSameBook(old: book, new: "A new foreword.\n\n" + book), "Moved text")
+        XCTAssertTrue(BookComparison.looksLikeTheSameBook(old: book, new: String(book.prefix(book.count / 2))), "Half the book")
+        XCTAssertFalse(BookComparison.looksLikeTheSameBook(old: versionOne, new: otherBook))
+        XCTAssertFalse(BookComparison.looksLikeTheSameBook(old: book, new: otherBook))
+        XCTAssertFalse(BookComparison.looksLikeTheSameBook(old: "", new: book), "An unreadable old text cannot be compared")
+    }
+
     func testAReplacementIsNotADuplicateOfTheBookItReplaces() throws {
         let container = try Fixtures.makeContainer()
         let url = try write(versionOne, name: "Short.txt")

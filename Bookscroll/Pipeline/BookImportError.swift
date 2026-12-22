@@ -1,6 +1,8 @@
 import Foundation
 
 enum BookImportError: LocalizedError, Equatable {
+    static let replacedBookGone = BookImportError.unreadable("The book it replaces is no longer in the library.")
+
     case unsupportedFormat
     case unreadable(String)
     case drmProtected

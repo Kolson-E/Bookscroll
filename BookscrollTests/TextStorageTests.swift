@@ -176,6 +176,28 @@ final class TextStorageTests: XCTestCase {
         XCTAssertTrue(exists(kept))
     }
 
+    func testAnEmptyOrRestartedLibraryKeepsTheTextOfItsOldBooks() throws {
+        let container = try Fixtures.makeContainer()
+        let old = Date(timeIntervalSinceNow: -3 * 24 * 60 * 60)
+        let lost = [UUID(), UUID(), UUID()]
+        for id in lost {
+            try BookTextStore.write(text: "One.\n\nTwo.", paragraphStarts: [0, 6], bookID: id)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: BookTextStore.folder(bookID: id).path)
+        }
+        let staging = BookTextStore.directory.appendingPathComponent(".staging-test", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: staging.path)
+        let exists = { (id: UUID) in FileManager.default.fileExists(atPath: BookTextStore.folder(bookID: id).path) }
+
+        TextStorage.removeOrphans(container: container)
+        XCTAssertTrue(lost.allSatisfy(exists), "The library is empty: the folders are the only copy")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path), "A write that was cut short is never a book")
+
+        try Fixtures.writeBook(title: "New start", paragraphs: 10, into: ModelContext(container))
+        TextStorage.removeOrphans(container: container)
+        XCTAssertTrue(lost.allSatisfy(exists), "One new book does not make the others leftovers")
+    }
+
     @MainActor
     func testDeletingABookRemovesItsText() async throws {
         let container = try Fixtures.makeContainer()

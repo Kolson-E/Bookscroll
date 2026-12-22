@@ -222,6 +222,26 @@ final class FoundationTests: XCTestCase {
         return book.id
     }
 
+    /// The app shows `LibraryUnavailableView` for this error; the file must survive the try.
+    func testADamagedLibraryFailsToOpenAndStaysAsItIs() throws {
+        let url = folder.appendingPathComponent("Damaged.store")
+        let bytes = Data(repeating: 0x42, count: 16_384)
+        try bytes.write(to: url)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "Damaged-\(UUID().uuidString)"))
+        // The space clean-up runs before the library opens.
+        for pending in [false, true] {
+            defaults.set(pending, forKey: LibraryCompactor.pendingKey)
+            XCTAssertThrowsError(try LibraryContainer.openAtLaunch(url: url, defaults: defaults))
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+        }
+    }
+
+    func testTheLibraryOpensAtLaunchInAFolderThatDoesNotExistYet() throws {
+        let url = folder.appendingPathComponent("New/Library.store")
+        XCTAssertNoThrow(try LibraryContainer.openAtLaunch(url: url))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
     @MainActor
     func testVersionThreeStoreMigratesToVersionFourAndLikesBecomeBookmarks() throws {
         let url = folder.appendingPathComponent("V3.store")

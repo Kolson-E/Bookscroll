@@ -29,8 +29,9 @@ final class ImportManager {
 
     private(set) var jobs: [Job] = []
     @ObservationIgnored var onImported: (() -> Void)?
-    /// A file replaced a book: (old book, new book). Called before `onImported`.
-    @ObservationIgnored var onReplaced: ((UUID, UUID) -> Void)?
+    /// A file for Replace File is stored: (old book, new book, file name). The new book is
+    /// hidden; this puts it in the old one's place. An error becomes the job's error.
+    @ObservationIgnored var onReplacementStored: ((UUID, UUID, String) async throws -> Void)?
     /// Called when the queue is empty again.
     @ObservationIgnored var onQueueFinished: (() -> Void)?
     private let container: ModelContainer
@@ -123,10 +124,9 @@ final class ImportManager {
             let container = self.container
             let jobID = next.id
             let source = next.source
-            let coverFolder = self.coverFolder
             var skipsDuplicates = false
             if case let .file(_, _, skips, _) = source { skipsDuplicates = skips }
-            let result: Result<UUID, Error> = await Task.detached(priority: .userInitiated) {
+            var result: Result<UUID, Error> = await Task.detached(priority: .userInitiated) {
                 // A PDF reports each page: only whole percents reach the main thread, so a
                 // large import does not flood it with updates.
                 let throttle = ProgressThrottle()
@@ -157,18 +157,24 @@ final class ImportManager {
                 case let .replacement(url, oldID):
                     defer { FileStaging.removeIfInboxCopy(url) }
                     return Result {
-                        guard let state = try ReadingStateIO.capture(bookID: oldID, in: ModelContext(container), photoFolder: coverFolder) else {
-                            throw BookImportError.unreadable("The book it replaces is no longer in the library.")
-                        }
+                        let descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == oldID && $0.deletionPending == false })
+                        guard try ModelContext(container).fetchCount(descriptor) > 0 else { throw BookImportError.replacedBookGone }
                         let staged = try FileStaging.stage(url)
                         defer { FileStaging.cleanUp(staged) }
                         let book = try FileStaging.convertedIfNeeded(staged)
-                        let newID = try BookImporter.importBook(at: book, into: container, replacing: oldID, sourceName: url.lastPathComponent) { progress($0 * 0.95) }
-                        try ReadingStateIO.apply(state, to: newID, in: ModelContext(container), options: .details, photoFolder: coverFolder)
-                        return newID
+                        return try BookImporter.importBook(at: book, into: container, replacing: oldID, hidden: true, sourceName: url.lastPathComponent) { progress($0 * 0.95) }
                     }
                 }
             }.value
+            // The place, marks and details are read now, not before the import: the reader can
+            // go on reading and highlighting while the file imports.
+            if case let .replacement(url, oldID) = source, case let .success(newID) = result {
+                do {
+                    try await onReplacementStored?(oldID, newID, url.lastPathComponent)
+                } catch {
+                    result = .failure(error)
+                }
+            }
 
             let completion = completions.removeValue(forKey: jobID)
             let failure = failures.removeValue(forKey: jobID)
@@ -176,7 +182,6 @@ final class ImportManager {
             case let .success(newID):
                 completion?(newID)
                 jobs.removeAll { $0.id == jobID }
-                if case let .replacement(_, oldID) = source { onReplaced?(oldID, newID) }
                 onImported?()
             case let .failure(error):
                 if case let .duplicate(_, existingID) = error as? BookImportError {

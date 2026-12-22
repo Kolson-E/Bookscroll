@@ -475,6 +475,15 @@ enum LibraryContainer {
     /// The on-disk library file.
     static var defaultStoreURL: URL { ModelConfiguration(schema: schema).url }
 
+    /// Opens the library when the app starts. A failure leaves the file as it is.
+    static func openAtLaunch(url: URL = defaultStoreURL, defaults: UserDefaults = .standard) throws -> ModelContainer {
+        // Application Support, where the library is, does not exist on first launch.
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Space left by deleted books goes back to the phone (see `LibraryCompactor`).
+        LibraryCompactor.compactBeforeOpening(storeURL: url, defaults: defaults)
+        return try url == defaultStoreURL ? make() : make(url: url)
+    }
+
     /// Opens a library with the migration plan. `url` nil means the default on-disk store.
     static func make(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
         let configuration: ModelConfiguration

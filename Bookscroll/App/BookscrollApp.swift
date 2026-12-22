@@ -6,68 +6,82 @@ import UniformTypeIdentifiers
 @main
 @MainActor
 struct BookscrollApp: App {
-    private let container: ModelContainer
-    @State private var app: AppModel
+    /// The running app, or why the library could not be opened.
+    private enum Launch {
+        case ready(AppModel)
+        case failed(String)
+    }
+
+    @State private var launch: Launch
 
     init() {
+        #if DEBUG
+        if MainThreadWatchdog.isRequested { MainThreadWatchdog.shared.start() }
+        #endif
+        _launch = State(initialValue: Self.start())
+    }
+
+    /// Opens the library and makes the app's model. When the library cannot be opened there is
+    /// no model at all, so nothing can import into, clean up or index a library that is not
+    /// there: the files on disk stay as they are for the next try.
+    private static func start() -> Launch {
         let container: ModelContainer
         let searchIndex: SearchIndex?
         let stats: ReadingStats
         // Spotlight, widgets and the Live Activity; off for UI tests, which use a throwaway library.
         var platform = true
+        var storeURL = LibraryContainer.defaultStoreURL
         #if DEBUG
-        if MainThreadWatchdog.isRequested { MainThreadWatchdog.shared.start() }
-        if let testContainer = UITestSupport.makeContainerIfRequested() {
+        if let damaged = UITestSupport.damagedStoreIfRequested() { storeURL = damaged }
+        let testContainer = UITestSupport.makeContainerIfRequested()
+        #else
+        let testContainer: ModelContainer? = nil
+        #endif
+        if let testContainer {
             container = testContainer
             searchIndex = try? SearchIndex.inMemory()
             stats = ReadingStats(fileURL: nil)
             platform = false
         } else {
-            container = Self.makeContainer()
+            do {
+                container = try LibraryContainer.openAtLaunch(url: storeURL)
+            } catch {
+                return .failed(String(describing: error))
+            }
             searchIndex = try? SearchIndex(url: SearchIndex.defaultURL)
             stats = ReadingStats()
         }
-        #else
-        container = Self.makeContainer()
-        searchIndex = try? SearchIndex(url: SearchIndex.defaultURL)
-        stats = ReadingStats()
-        #endif
         // Before any import can stage a file (a book opened from Files at launch).
         FileStaging.removeLeftovers()
         // The old index file can be large; deleting it waits, so it never blocks the launch.
         if platform {
             Task.detached(priority: .background) { SearchIndex.removeOlderFiles() }
         }
-        self.container = container
         let app = AppModel(container: container, searchIndex: searchIndex, stats: stats, platform: platform)
         AppModel.current = app
-        _app = State(initialValue: app)
-    }
-
-    private static func makeContainer() -> ModelContainer {
-        // SwiftData stores the library in Application Support, which does not exist on first launch.
-        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
-        // Space left by deleted books goes back to the phone (see `LibraryCompactor`).
-        LibraryCompactor.compactBeforeOpening(storeURL: LibraryContainer.defaultStoreURL)
-        do {
-            return try LibraryContainer.make()
-        } catch {
-            fatalError("The Bookscroll library could not be opened: \(error)")
-        }
+        #if DEBUG
+        UITestSupport.askAboutReplacementIfRequested(app)
+        #endif
+        return .ready(app)
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(app)
-                .onOpenURL { url in app.handleOpenURL(url) }
-                .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                    if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
-                        app.openSpotlightItem(id)
+            switch launch {
+            case let .ready(app):
+                RootView()
+                    .environment(app)
+                    .onOpenURL { url in app.handleOpenURL(url) }
+                    .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                        if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
+                            app.openSpotlightItem(id)
+                        }
                     }
-                }
+                    .modelContainer(app.container)
+            case let .failed(details):
+                LibraryUnavailableView(details: details) { launch = Self.start() }
+            }
         }
-        .modelContainer(container)
     }
 }
 
@@ -164,6 +178,7 @@ struct RootView: View {
         )
         // Its own view: two alerts on one view would hide each other.
         .background { Color.clear.conversionPrompts() }
+        .background { Color.clear.replacementPrompts() }
         .onDrop(of: BookFormat.acceptedTypes, delegate: BookDropDelegate(isTargeted: $isDropTargeted) { providers in
             Task {
                 let urls = await DroppedFiles.copy(from: providers)

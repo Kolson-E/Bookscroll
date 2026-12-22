@@ -51,12 +51,15 @@ enum BookImporter {
     /// `progress` is called with values from 0 to 1, on the calling thread.
     @discardableResult
     /// `replacing`: the book this file replaces. It does not count as a duplicate.
+    /// `hidden`: the book is stored as one being deleted, so no screen shows it, and the next
+    /// launch removes it unless it is made visible first.
     /// `sourceName`: the name of the file the reader chose, when `url` is a copy made from it
     /// (an EPUB converted from "Republic.mobi" keeps that name).
     static func importBook(
         at url: URL,
         into container: ModelContainer,
         replacing: UUID? = nil,
+        hidden: Bool = false,
         sourceName: String? = nil,
         progress: @escaping (Double) -> Void = { _ in }
     ) throws -> UUID {
@@ -70,7 +73,7 @@ enum BookImporter {
         let parsed = try parse(url: url) { report($0 * 0.7) }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let name = sourceName.flatMap { EPUBConverter.needsConversion(URL(fileURLWithPath: $0)) ? $0 : nil } ?? url.lastPathComponent
-        return try store(parsed, source: (name: name, size: size), into: container, replacing: replacing, report: report)
+        return try store(parsed, source: (name: name, size: size), into: container, replacing: replacing, hidden: hidden, report: report)
     }
 
     /// Imports pasted text as a book. Returns the new book's id.
@@ -92,6 +95,7 @@ enum BookImporter {
         source: (name: String, size: Int)?,
         into container: ModelContainer,
         replacing: UUID? = nil,
+        hidden: Bool = false,
         report: @escaping (Double) -> Void
     ) throws -> UUID {
         // The images wait in a temporary folder; they move to the book's folder below.
@@ -110,7 +114,8 @@ enum BookImporter {
             segmented: segmented,
             into: context,
             source: source,
-            replacing: replacing
+            replacing: replacing,
+            hidden: hidden
         ) { report(0.75 + $0 * 0.25) }
         if let cover = parsed.cover {
             CoverStore.save(cover, bookID: id)
@@ -132,6 +137,7 @@ enum BookWriter {
         into context: ModelContext,
         source: (name: String, size: Int)? = nil,
         replacing: UUID? = nil,
+        hidden: Bool = false,
         storesTextOnce: Bool = true,
         progress: (Double) -> Void = { _ in }
     ) throws -> UUID {
@@ -151,6 +157,7 @@ enum BookWriter {
         )
         book.sourceFileName = source?.name
         book.sourceFileSize = source?.size ?? 0
+        book.deletionPending = hidden
         let bookID = book.id
         var derived = DerivedData.Builder()
         for draft in segmented.paragraphs {

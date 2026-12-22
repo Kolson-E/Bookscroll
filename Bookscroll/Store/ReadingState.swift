@@ -108,11 +108,21 @@ enum ReadingStateIO {
         return text as NSString
     }
 
-    static func capture(bookID: UUID, in context: ModelContext, photoFolder: URL = CoverStore.directory) throws -> BookState? {
+    /// The text of a book by its id, in a context of its own. Runs off the main thread.
+    static func fullText(bookID: UUID, container: ModelContainer) throws -> String {
+        let context = ModelContext(container)
+        var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == bookID })
+        descriptor.fetchLimit = 1
+        guard let book = try context.fetch(descriptor).first else { throw BookImportError.replacedBookGone }
+        return try fullText(of: book, in: context) as String
+    }
+
+    /// `known`: the book's text, when the caller has it already.
+    static func capture(bookID: UUID, in context: ModelContext, text known: NSString? = nil, photoFolder: URL = CoverStore.directory) throws -> BookState? {
         var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == bookID })
         descriptor.fetchLimit = 1
         guard let book = try context.fetch(descriptor).first else { return nil }
-        let text = try fullText(of: book, in: context)
+        let text = try known ?? fullText(of: book, in: context)
         let markDescriptor = FetchDescriptor<Mark>(
             predicate: #Predicate { $0.bookID == bookID },
             sortBy: [SortDescriptor(\.createdAt)]
