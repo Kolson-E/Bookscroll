@@ -243,6 +243,8 @@ final class AppModel {
     /// Imports waiting for the reader to say whether to convert their files to EPUB; the
     /// first is shown.
     var conversionPrompts: [ConversionPrompt] = []
+    /// Files chosen with Replace File whose text is different from the book's; the first is shown.
+    var replacementPrompts: [ReplacementPrompt] = []
     /// Books being imported into a reading plan (Reading Plan from Folder); nil when none.
     var planImport: PlanImportProgress?
     /// What the last reading plan import could not do, shown in the Shelves tab.
@@ -324,8 +326,8 @@ final class AppModel {
         feed.onReachedEnd = { [weak self] ids in
             for id in ids { self?.setFinished(true, bookID: id) }
         }
-        importer.onReplaced = { [weak self] old, new in
-            self?.bookWasReplaced(old, by: new)
+        importer.onReplacementStored = { [weak self] old, new, fileName in
+            try await self?.replacementStored(old, new, fileName: fileName)
         }
         // Synced files import quietly: their progress shows in the Library if it is open.
         // Kindle and Word files in the folder are converted to EPUB if the reader says so.
@@ -577,6 +579,91 @@ final class AppModel {
     func replaceFile(of bookID: UUID, with url: URL) {
         selectedTab = .library
         importer.enqueueReplacement(url, for: bookID)
+    }
+
+    /// The new version is in the library, hidden. It replaces the old one at once when it has
+    /// the same text, more or less; else the reader is asked first. If the app stops before the
+    /// answer, the next launch removes the hidden book and the old one stays.
+    private func replacementStored(_ old: UUID, _ new: UUID, fileName: String) async throws {
+        let container = self.container
+        do {
+            let isSame = try await Task.detached(priority: .userInitiated) {
+                BookComparison.looksLikeTheSameBook(
+                    old: try ReadingStateIO.fullText(bookID: old, container: container),
+                    new: try ReadingStateIO.fullText(bookID: new, container: container)
+                )
+            }.value
+            if isSame {
+                try await replaceBook(old, with: new)
+            } else {
+                guard let book = store.book(id: old), !book.deletionPending else { throw BookImportError.replacedBookGone }
+                replacementPrompts.append(ReplacementPrompt(oldID: old, newID: new, bookTitle: book.title, fileName: fileName))
+            }
+        } catch {
+            runDeletion(of: [new])
+            throw error
+        }
+    }
+
+    /// The reader's answer. Returns the work it starts, so tests can wait for it.
+    @discardableResult
+    func answerReplacement(_ prompt: ReplacementPrompt, replace: Bool) -> Task<Void, Never>? {
+        guard replacementPrompts.contains(prompt) else { return nil }
+        replacementPrompts.removeAll { $0 == prompt }
+        guard replace else { return runDeletion(of: [prompt.newID]) }
+        return Task {
+            do {
+                try await replaceBook(prompt.oldID, with: prompt.newID)
+                libraryDidChange()
+            } catch {
+                errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                await runDeletion(of: [prompt.newID]).value
+            }
+        }
+    }
+
+    /// Moves everything the reader did with `old` to the hidden book `new`, shows `new` and
+    /// deletes `old`. The places in the new text are found off the main thread; if the reader
+    /// moved or marked something meanwhile, they are found again, so nothing is lost.
+    private func replaceBook(_ old: UUID, with new: UUID) async throws {
+        let container = self.container
+        let (oldText, newText) = try await Task.detached(priority: .userInitiated) {
+            (try ReadingStateIO.fullText(bookID: old, container: container),
+             try ReadingStateIO.fullText(bookID: new, container: container))
+        }.value
+        var state = try readingState(of: old, text: oldText)
+        var resolved: ReadingStateIO.Resolved?
+        for _ in 0 ..< 5 {
+            let placed = state
+            resolved = await Task.detached(priority: .userInitiated) {
+                ReadingStateIO.resolve(placed, in: newText as NSString)
+            }.value
+            state = try readingState(of: old, text: oldText)
+            if state == placed { break }
+            resolved = nil
+        }
+        // No waiting from here to the end: nothing can change the old book in between.
+        let places = resolved ?? ReadingStateIO.resolve(state, in: newText as NSString)
+        guard let book = store.book(id: new) else { throw BookImportError.unreadable("The new version is no longer in the library.") }
+        let context = container.mainContext
+        do {
+            book.deletionPending = false
+            try ReadingStateIO.write(state, resolved: places, to: book, in: context, options: .details, photoFolder: importer.coverFolder)
+        } catch {
+            context.rollback()
+            throw error
+        }
+        bookWasReplaced(old, by: new)
+    }
+
+    /// What the reader has done with the book up to now, also what the feed has not saved yet.
+    private func readingState(of bookID: UUID, text: String) throws -> BookState {
+        feed.settleNow()
+        store.save()
+        guard store.book(id: bookID)?.deletionPending == false,
+              let state = try ReadingStateIO.capture(bookID: bookID, in: container.mainContext, text: text as NSString, photoFolder: importer.coverFolder)
+        else { throw BookImportError.replacedBookGone }
+        return state
     }
 
     /// The new version takes the old one's shelves and One book selection; the old one goes.

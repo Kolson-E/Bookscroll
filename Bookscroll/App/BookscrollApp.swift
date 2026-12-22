@@ -59,6 +59,9 @@ struct BookscrollApp: App {
         }
         let app = AppModel(container: container, searchIndex: searchIndex, stats: stats, platform: platform)
         AppModel.current = app
+        #if DEBUG
+        UITestSupport.askAboutReplacementIfRequested(app)
+        #endif
         return .ready(app)
     }
 
@@ -175,6 +178,7 @@ struct RootView: View {
         )
         // Its own view: two alerts on one view would hide each other.
         .background { Color.clear.conversionPrompts() }
+        .background { Color.clear.replacementPrompts() }
         .onDrop(of: BookFormat.acceptedTypes, delegate: BookDropDelegate(isTargeted: $isDropTargeted) { providers in
             Task {
                 let urls = await DroppedFiles.copy(from: providers)

@@ -27,8 +27,18 @@ enum UITestSupport {
     static let tallPostsTitle = "The Tall Tale"
     /// Start with a library file that cannot be opened (not with the in-memory library).
     static let damagedStoreArgument = "-UITestDamagedStore"
+    /// With the sample books: ask whether the second book replaces the first.
+    static let replacementPromptArgument = "-UITestReplacementPrompt"
     // Settings can be given as launch arguments, for example `-appTheme light`: UserDefaults
     // reads them before the stored values.
+
+    static func askAboutReplacementIfRequested(_ app: AppModel) {
+        guard ProcessInfo.processInfo.arguments.contains(replacementPromptArgument) else { return }
+        let books = app.store.allBooks()
+        guard let old = books.first(where: { $0.title == sampleTitles[0] }),
+              let new = books.first(where: { $0.title == sampleTitles[1] }) else { return }
+        app.replacementPrompts.append(ReplacementPrompt(oldID: old.id, newID: new.id, bookTitle: old.title, fileName: "Harbour Notes.epub"))
+    }
 
     /// A file that is not a library, in a temporary folder.
     static func damagedStoreIfRequested() -> URL? {
