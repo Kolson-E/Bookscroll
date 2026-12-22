@@ -180,9 +180,10 @@ final class LibraryStore: SegmentSource {
 
     // MARK: Marks
 
+    /// Every mark, newest first. Marks of books being deleted are left out.
     func allMarks() -> [MarkRecord] {
         let descriptor = FetchDescriptor<Mark>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
-        return ((try? context.fetch(descriptor)) ?? []).map(MarkRecord.init)
+        return ((try? context.fetch(descriptor)) ?? []).map(MarkRecord.init).filter { !deletedIDs.contains($0.bookID) }
     }
 
     /// Adds a mark. A like (removed kind) is stored as a bookmark.

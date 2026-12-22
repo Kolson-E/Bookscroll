@@ -134,12 +134,15 @@ final class ReadingStateTests: XCTestCase {
         for round in 0 ..< 20 {
             let gone = try Fixtures.writeBook(title: "Gone \(round)", paragraphs: 60, seed: round + 2, into: ModelContext(container))
             app.libraryDidChange()
+            app.store.addMark(kind: .highlight, bookID: gone, charStart: 0, charEnd: 20)
+            app.store.setPosition(bookID: gone, offset: 40)
             let deletion = try XCTUnwrap(app.deleteBook(id: gone))
             var done = false
             Task { await deletion.value; done = true }
             while !done {
                 app.store.invalidateBooks()
                 XCTAssertEqual(app.store.allBooks().map(\.id), [kept])
+                XCTAssertTrue(app.store.allMarks().isEmpty)
                 // TEMPORARY-DIAGNOSTIC
                 let raw = try container.mainContext.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.deletionPending == false }))
                 if raw.count != 1 { ghosts += 1; print("DEBUG: ghost \(raw.map { "\($0.title) \($0.deletionPending)" })") }
