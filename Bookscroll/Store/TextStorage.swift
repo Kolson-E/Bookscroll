@@ -161,20 +161,28 @@ enum TextStorage {
     /// Removes text folders of books that are no longer in the library, and folders left by
     /// an interrupted write. Only folders older than `minimumAge`: a book being imported right
     /// now has its folder before its rows.
+    ///
+    /// A folder without a book is rare: the app stopped between two steps. When more old
+    /// folders have no book than the library has books, the library is incomplete (it opened
+    /// empty, or was started again), and those folders hold the only copy of the text. They
+    /// all stay then.
     static func removeOrphans(container: ModelContainer, root: URL = BookTextStore.directory, minimumAge: TimeInterval = 24 * 60 * 60, now: Date = .now) {
         let manager = FileManager.default
         let keys: [URLResourceKey] = [.contentModificationDateKey]
         guard let items = try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: keys, options: []) else { return }
         guard let ids = try? ModelContext(container).fetch(FetchDescriptor<Book>()).map(\.id.uuidString) else { return }
         let known = Set(ids)
-        for item in items {
-            let name = item.lastPathComponent
-            let isLeftover = name.hasPrefix(".staging-") || (UUID(uuidString: name) != nil && !known.contains(name))
-            guard isLeftover else { continue }
+        let old = items.filter { item in
             let modified = (try? item.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantPast
-            if now.timeIntervalSince(modified) > minimumAge {
-                try? manager.removeItem(at: item)
-            }
+            return now.timeIntervalSince(modified) > minimumAge
+        }
+        for item in old where item.lastPathComponent.hasPrefix(".staging-") {
+            try? manager.removeItem(at: item)
+        }
+        let orphans = old.filter { UUID(uuidString: $0.lastPathComponent) != nil && !known.contains($0.lastPathComponent) }
+        guard orphans.count <= known.count else { return }
+        for item in orphans {
+            try? manager.removeItem(at: item)
         }
     }
 }

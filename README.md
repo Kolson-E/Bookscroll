@@ -608,7 +608,8 @@ styles (Paragraphs and Passages) held the whole book twice.
   time; if the app stops, the next launch goes on. Then the freed pages go back to the phone
   (see Compaction after a deletion).
 - A deleted book's text goes with its rows. Text folders of books no longer in the library are
-  removed after a day.
+  removed after a day. When there are more such folders than books in the library, the library
+  is incomplete (for example, it opened empty), and all of them stay.
 
 ### Data safety
 
