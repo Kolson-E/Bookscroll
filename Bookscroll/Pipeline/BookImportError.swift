@@ -9,6 +9,8 @@ enum BookImportError: LocalizedError, Equatable {
     case noText
     /// The same book is already in the library: its title, and its id when known.
     case duplicate(String, existingID: UUID? = nil)
+    /// Replace File: the new version is in the library, but the reader's place and marks are not on it.
+    case stateNotMoved
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +28,8 @@ enum BookImportError: LocalizedError, Equatable {
             return "No readable text was found in this book."
         case let .duplicate(title, _):
             return "\u{201C}\(title)\u{201D} is already in your library."
+        case .stateNotMoved:
+            return "The new version was imported, but your place and marks could not be moved to it. Both versions are in your library."
         }
     }
 }

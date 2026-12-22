@@ -365,6 +365,7 @@
     "Normal amount" : {},
     "Not bookmarked" : {},
     "Not Finished" : {},
+    "Nothing was deleted. Free some storage on your device, then try again. Do not delete Bookscroll: that deletes your books and marks too." : {},
     "Now: %@ of %lld sets" : {
       "localizations" : {
         "en" : {
@@ -529,6 +530,7 @@
     "Today" : {},
     "Total reading time" : {},
     "Touch and hold a word, then choose Look Up." : {},
+    "Try Again" : {},
     "Two or more books are mixed in one feed; each continues from its own place. One book is read straight through." : {},
     "Up next · %lld books" : {},
     "Version" : {},
@@ -551,6 +553,7 @@
         }
       }
     },
+    "Your library could not be opened" : {},
     "Your library is empty" : {},
     "Your speed is measured after 10 minutes of reading. Until then, times left use 200 words a minute." : {}
   },

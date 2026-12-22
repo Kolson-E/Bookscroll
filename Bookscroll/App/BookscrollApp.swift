@@ -6,68 +6,120 @@ import UniformTypeIdentifiers
 @main
 @MainActor
 struct BookscrollApp: App {
-    private let container: ModelContainer
-    @State private var app: AppModel
+    @State private var launch: LibraryLaunch
 
     init() {
-        let container: ModelContainer
-        let searchIndex: SearchIndex?
-        let stats: ReadingStats
-        // Spotlight, widgets and the Live Activity; off for UI tests, which use a throwaway library.
-        var platform = true
         #if DEBUG
         if MainThreadWatchdog.isRequested { MainThreadWatchdog.shared.start() }
-        if let testContainer = UITestSupport.makeContainerIfRequested() {
-            container = testContainer
-            searchIndex = try? SearchIndex.inMemory()
-            stats = ReadingStats(fileURL: nil)
-            platform = false
-        } else {
-            container = Self.makeContainer()
-            searchIndex = try? SearchIndex(url: SearchIndex.defaultURL)
-            stats = ReadingStats()
-        }
-        #else
-        container = Self.makeContainer()
-        searchIndex = try? SearchIndex(url: SearchIndex.defaultURL)
-        stats = ReadingStats()
         #endif
+        _launch = State(initialValue: LibraryLaunch.open())
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            switch launch {
+            case let .ready(app):
+                RootView()
+                    .environment(app)
+                    .modelContainer(app.container)
+                    .onOpenURL { url in app.handleOpenURL(url) }
+                    .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                        if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
+                            app.openSpotlightItem(id)
+                        }
+                    }
+            case let .failed(details):
+                LibraryUnavailableView(details: details) { launch = LibraryLaunch.open() }
+            }
+        }
+    }
+}
+
+/// The library opened and the app runs on it, or it could not be opened. In the second case
+/// there is no `AppModel` at all: one on an empty library would take folder sync and plan
+/// imports for done, and the widgets would lose their books.
+@MainActor
+enum LibraryLaunch {
+    case ready(AppModel)
+    /// What the system said, for a bug report.
+    case failed(String)
+
+    static func open() -> LibraryLaunch {
+        #if DEBUG
+        if let error = UITestSupport.libraryErrorIfRequested() { return .failed(error) }
+        if let container = UITestSupport.makeContainerIfRequested() {
+            // Spotlight, widgets and the Live Activity are off: UI tests use a throwaway library.
+            return .ready(start(container, searchIndex: try? SearchIndex.inMemory(), stats: ReadingStats(fileURL: nil), platform: false))
+        }
+        #endif
+        let container: ModelContainer
+        do {
+            container = try openLibrary()
+        } catch {
+            return .failed(String(describing: error))
+        }
+        return .ready(start(container, searchIndex: try? SearchIndex(url: SearchIndex.defaultURL), stats: ReadingStats(), platform: true))
+    }
+
+    private static func start(_ container: ModelContainer, searchIndex: SearchIndex?, stats: ReadingStats, platform: Bool) -> AppModel {
         // Before any import can stage a file (a book opened from Files at launch).
         FileStaging.removeLeftovers()
         // The old index file can be large; deleting it waits, so it never blocks the launch.
         if platform {
             Task.detached(priority: .background) { SearchIndex.removeOlderFiles() }
         }
-        self.container = container
         let app = AppModel(container: container, searchIndex: searchIndex, stats: stats, platform: platform)
         AppModel.current = app
-        _app = State(initialValue: app)
+        return app
     }
 
-    private static func makeContainer() -> ModelContainer {
+    private static func openLibrary() throws -> ModelContainer {
         // SwiftData stores the library in Application Support, which does not exist on first launch.
         try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
         // Space left by deleted books goes back to the phone (see `LibraryCompactor`).
         LibraryCompactor.compactBeforeOpening(storeURL: LibraryContainer.defaultStoreURL)
-        do {
-            return try LibraryContainer.make()
-        } catch {
-            fatalError("The Bookscroll library could not be opened: \(error)")
-        }
+        return try LibraryContainer.make()
     }
+}
 
-    var body: some Scene {
-        WindowGroup {
-            RootView()
-                .environment(app)
-                .onOpenURL { url in app.handleOpenURL(url) }
-                .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                    if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
-                        app.openSpotlightItem(id)
-                    }
+/// Shown instead of the app when the library cannot be opened (a full disk, a damaged file).
+/// The files stay as they are, so a later try can still open them.
+struct LibraryUnavailableView: View {
+    let details: String
+    let retry: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.largeTitle)
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityHidden(true)
+                Text("Your library could not be opened")
+                    .font(.title2.bold())
+                    .foregroundStyle(Theme.primaryText)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("library.unavailable")
+                Text("Nothing was deleted. Free some storage on your device, then try again. Do not delete Bookscroll: that deletes your books and marks too.")
+                    .foregroundStyle(Theme.primaryText)
+                Button(action: retry) {
+                    Text("Try Again").foregroundStyle(Theme.background)
                 }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("library.unavailable.retry")
+                Text(verbatim: details)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(Theme.secondaryText)
+                    .textSelection(.enabled)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 80)
+            .frame(maxWidth: .infinity)
         }
-        .modelContainer(container)
+        .background(Theme.background)
+        .tint(Theme.accent)
+        .preferredColorScheme(AppSettings.shared.theme.colorScheme)
     }
 }
 

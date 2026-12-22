@@ -312,7 +312,6 @@ final class AppModel {
         importer.onImported = { [weak self] in
             self?.importedBook()
         }
-        importer.coverFolder = CoverCache.shared.folder
         feed.onRead = { [weak self] reads, readCharacters, date in
             self?.didRead(reads, readCharacters: readCharacters, at: date)
         }
@@ -325,7 +324,7 @@ final class AppModel {
             for id in ids { self?.setFinished(true, bookID: id) }
         }
         importer.onReplaced = { [weak self] old, new in
-            self?.bookWasReplaced(old, by: new)
+            try await self?.bookWasReplaced(old, by: new)
         }
         // Synced files import quietly: their progress shows in the Library if it is open.
         // Kindle and Word files in the folder are converted to EPUB if the reader says so.
@@ -579,8 +578,14 @@ final class AppModel {
         importer.enqueueReplacement(url, for: bookID)
     }
 
-    /// The new version takes the old one's shelves and One book selection; the old one goes.
-    private func bookWasReplaced(_ old: UUID, by new: UUID) {
+    /// The new version takes the old one's place, marks, details, shelves and One book
+    /// selection; the old one goes. The import can take minutes and the reader can go on reading
+    /// and marking the old version, so this happens at the end. Throws, and keeps both versions,
+    /// when the place and marks could not be saved on the new one.
+    private func bookWasReplaced(_ old: UUID, by new: UUID) async throws {
+        try await moveReadingState(from: old, to: new)
+        // No `await` from the last check of the old version to its deletion: nothing the reader
+        // does can come in between.
         shelves.replaceEverywhere(old, with: new)
         readingList.replaceEverywhere(old, with: new)
         readingPlans.replaceEverywhere(old, with: new)
@@ -593,6 +598,39 @@ final class AppModel {
             defaults.set(FeedModeChoice.storage(chosen.map { $0 == old ? new : $0 }), forKey: FeedModeChoice.chosenBooksKey)
         }
         deleteBook(id: old)
+    }
+
+    /// Finding the places in the new text runs off the main thread. When the reader changed the
+    /// old version meanwhile, it runs again.
+    private func moveReadingState(from old: UUID, to new: UUID) async throws {
+        let container = self.container
+        let context = container.mainContext
+        let folder = CoverCache.shared.folder
+        while true {
+            feed.settleNow()
+            try context.save()
+            // Nil: the reader deleted the old version during the import.
+            guard let before = try ReadingStateIO.stamp(bookID: old, in: context, photoFolder: folder) else { return }
+            let found: (state: BookState, resolved: ReadingStateIO.Resolved)? = try await Task.detached(priority: .userInitiated) {
+                let context = ModelContext(container)
+                var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == new })
+                descriptor.fetchLimit = 1
+                guard let state = try ReadingStateIO.capture(bookID: old, in: context, photoFolder: folder),
+                      let book = try context.fetch(descriptor).first else { return nil }
+                return (state, ReadingStateIO.resolve(state, in: try ReadingStateIO.fullText(of: book, in: context)))
+            }.value
+            feed.settleNow()
+            guard try ReadingStateIO.stamp(bookID: old, in: context, photoFolder: folder) == before else { continue }
+            guard let found, let book = store.book(id: new) else { throw BookImportError.stateNotMoved }
+            do {
+                try ReadingStateIO.write(found.state, resolved: found.resolved, to: book, in: context, options: .details, photoFolder: folder)
+            } catch {
+                context.rollback()
+                throw error
+            }
+            if found.state.photo != nil { CoverCache.shared.invalidate(new) }
+            return
+        }
     }
 
     /// Queues files and shows the Library, where their progress and errors appear. A folder

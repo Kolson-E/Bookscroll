@@ -628,6 +628,11 @@ styles (Paragraphs and Passages) held the whole book twice.
   Tests open an unversioned V1 library, a V1 library and a V2 library with the current app.
   A model change adds a schema and a migration stage, so an update never needs to delete the
   library.
+- If the library cannot be opened (a full disk, a damaged file), Bookscroll changes nothing and
+  shows "Your library could not be opened" with **Try Again** (`LibraryUnavailableView`).
+- **Replace File** moves your place and marks after the new file is imported, in the same step
+  that deletes the old version, so what you mark during the import moves too. If they cannot be
+  saved, both versions stay.
 - `PrivacyInfo.xcprivacy` declares no tracking, no collected data, and the two required-reason
   APIs the app uses: UserDefaults (CA92.1, settings) and file timestamps (C617.1, clean-up of
   old import copies).

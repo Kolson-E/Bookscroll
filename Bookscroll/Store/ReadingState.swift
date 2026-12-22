@@ -145,6 +145,55 @@ enum ReadingStateIO {
         )
     }
 
+    /// What `capture` reads, without the text: cheap enough for the main thread. Two equal
+    /// stamps mean that the reader changed nothing in between.
+    struct Stamp: Equatable {
+        struct MarkStamp: Equatable {
+            var id: UUID
+            var kind: String
+            var start: Int
+            var end: Int
+            var color: String?
+        }
+
+        var title: String
+        var author: String
+        var position: Int
+        var finishedAt: Date?
+        var lastReadAt: Date?
+        var hiddenFromMix: Bool
+        var snoozedUntil: Date?
+        var feedWeight: Double
+        var showsCover: Bool
+        var photoDate: Date?
+        var marks: [MarkStamp]
+    }
+
+    /// Nil when the book is not in the library.
+    static func stamp(bookID: UUID, in context: ModelContext, photoFolder: URL = CoverStore.directory) throws -> Stamp? {
+        var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == bookID })
+        descriptor.fetchLimit = 1
+        guard let book = try context.fetch(descriptor).first else { return nil }
+        let marks = try context.fetch(FetchDescriptor<Mark>(predicate: #Predicate { $0.bookID == bookID }))
+            .map { Stamp.MarkStamp(id: $0.id, kind: $0.kindRaw, start: $0.charStart, end: $0.charEnd, color: $0.colorRaw) }
+            .sorted { $0.id.uuidString < $1.id.uuidString }
+        let photo = CoverStore.url(bookID: bookID, photo: true, in: photoFolder)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: photo.path)
+        return Stamp(
+            title: book.title,
+            author: book.author,
+            position: book.positionOffset,
+            finishedAt: book.finishedAt,
+            lastReadAt: book.lastReadAt,
+            hiddenFromMix: book.hiddenFromMix,
+            snoozedUntil: book.snoozedUntil,
+            feedWeight: book.feedWeight,
+            showsCover: book.showsCover,
+            photoDate: attributes?[.modificationDate] as? Date,
+            marks: marks
+        )
+    }
+
     struct ApplyOptions: OptionSet, Sendable {
         let rawValue: Int
         /// Also the title, author and date added (a replaced file keeps the book's details).
@@ -216,20 +265,5 @@ enum ReadingStateIO {
         if let photo = state.photo {
             _ = CoverStore.save(photo, bookID: bookID, photo: true, in: photoFolder)
         }
-    }
-
-    /// Resolves and writes in one context (a book this context made, such as a new version).
-    static func apply(
-        _ state: BookState,
-        to bookID: UUID,
-        in context: ModelContext,
-        options: ApplyOptions = [],
-        photoFolder: URL = CoverStore.directory
-    ) throws {
-        var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == bookID })
-        descriptor.fetchLimit = 1
-        guard let book = try context.fetch(descriptor).first else { return }
-        let resolved = resolve(state, in: try fullText(of: book, in: context))
-        try write(state, resolved: resolved, to: book, in: context, options: options, photoFolder: photoFolder)
     }
 }

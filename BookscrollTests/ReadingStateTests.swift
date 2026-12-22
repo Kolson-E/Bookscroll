@@ -90,6 +90,61 @@ final class ReadingStateTests: XCTestCase {
         XCTAssertEqual(app.shelves.shelf(id: shelfID)?.bookIDs, [book.id])
     }
 
+    /// The import can take minutes (a file in iCloud), and the reader goes on with the old
+    /// version: what they do until it is deleted moves to the new one.
+    func testChangesDuringAReplacementMoveToTheNewVersion() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        let removed = try XCTUnwrap(app.store.addMark(kind: .bookmark, bookID: oldID, charStart: 0, charEnd: 21))
+        let recoloured = try XCTUnwrap(app.store.addMark(kind: .bookmark, bookID: oldID, charStart: 23, charEnd: 71, color: .blue))
+
+        let moveState = try XCTUnwrap(app.importer.onReplaced)
+        app.importer.onReplaced = { old, new in
+            // The new version is imported; the old one is still in the library.
+            app.store.addMark(kind: .highlight, bookID: old, charStart: 50, charEnd: 64)
+            let move = Task { try await moveState(old, new) }
+            // The move now looks for the places in the background: change more.
+            await Task.yield()
+            app.store.deleteMarks(ids: [removed.id])
+            app.store.setMarkColor(ids: [recoloured.id], color: .red)
+            app.store.addMark(kind: .highlight, bookID: old, charStart: 73, charEnd: 78)
+            app.store.setPosition(bookID: old, offset: 23)
+            XCTAssertNotNil(app.store.book(id: old), "Changed before the old version went")
+            try await move.value
+        }
+        let finished = expectation(description: "replaced")
+        app.importer.onQueueFinished = { finished.fulfill() }
+        app.replaceFile(of: oldID, with: try write(versionTwo, name: "Short v2.txt"))
+        await fulfillment(of: [finished], timeout: 60)
+        XCTAssertTrue(app.importer.jobs.isEmpty, "\(app.importer.jobs)")
+
+        let book = try XCTUnwrap(app.store.allBooks().first)
+        XCTAssertEqual(app.store.allBooks().count, 1)
+        XCTAssertNotEqual(book.id, oldID)
+        XCTAssertEqual(book.positionOffset, 49)
+        let marks = app.store.allMarks().filter { $0.bookID == book.id }.sorted { $0.charStart < $1.charStart }
+        XCTAssertEqual(marks.map { [$0.charStart, $0.charEnd] }, [[49, 97], [76, 90], [99, 104]])
+        XCTAssertEqual(marks.first?.color, .red)
+    }
+
+    /// When the place and marks cannot be put on the new version, the old one keeps them.
+    func testAReplacementThatCannotMoveTheMarksKeepsBothVersions() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        app.store.addMark(kind: .highlight, bookID: oldID, charStart: 50, charEnd: 64)
+        app.importer.onReplaced = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        let finished = expectation(description: "replaced")
+        app.importer.onQueueFinished = { finished.fulfill() }
+        app.replaceFile(of: oldID, with: try write(versionTwo, name: "Short v2.txt"))
+        await fulfillment(of: [finished], timeout: 60)
+
+        XCTAssertEqual(app.importer.jobs.map(\.status), [.failed(try XCTUnwrap(BookImportError.stateNotMoved.errorDescription))])
+        XCTAssertEqual(app.store.allBooks().count, 2)
+        XCTAssertEqual(app.store.allMarks().map(\.bookID), [oldID])
+    }
+
     func testAReplacementIsNotADuplicateOfTheBookItReplaces() throws {
         let container = try Fixtures.makeContainer()
         let url = try write(versionOne, name: "Short.txt")

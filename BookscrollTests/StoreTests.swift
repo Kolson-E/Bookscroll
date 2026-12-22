@@ -4,6 +4,17 @@ import XCTest
 
 /// SwiftData queries, writing and deleting books.
 final class StoreTests: XCTestCase {
+    /// The app shows `LibraryUnavailableView` for this error; the file must stay as it is.
+    func testADamagedLibraryThrowsAndIsLeftAlone() throws {
+        let folder = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Library.store")
+        let damaged = Data("This is not a library.".utf8)
+        try damaged.write(to: url)
+        XCTAssertThrowsError(try LibraryContainer.make(url: url))
+        XCTAssertEqual(try Data(contentsOf: url), damaged)
+    }
+
     func testKeyQueriesMatchTheSegmentation() throws {
         let container = try Fixtures.makeContainer()
         let context = ModelContext(container)

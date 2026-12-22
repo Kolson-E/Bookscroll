@@ -180,6 +180,17 @@ final class BookscrollUITests: XCTestCase {
         }
     }
 
+    // MARK: Library that cannot be opened
+
+    func testADamagedLibraryShowsAScreenAndTryAgainOpensTheApp() {
+        let app = launch(sampleBooks: true, extra: ["-UITestDamagedLibrary"])
+        XCTAssertTrue(app.staticTexts["library.unavailable"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        screenshot("00-library-unavailable")
+        app.buttons["library.unavailable.retry"].tap()
+        XCTAssertTrue(firstPost(app).waitForExistence(timeout: 15), "The feed opens after the retry")
+    }
+
     // MARK: Import entry points
 
     func testEmptyLibraryAndFeedOpenTheFilesPicker() {

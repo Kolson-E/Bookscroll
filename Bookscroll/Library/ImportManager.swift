@@ -29,13 +29,13 @@ final class ImportManager {
 
     private(set) var jobs: [Job] = []
     @ObservationIgnored var onImported: (() -> Void)?
-    /// A file replaced a book: (old book, new book). Called before `onImported`.
-    @ObservationIgnored var onReplaced: ((UUID, UUID) -> Void)?
+    /// A file was imported as a new version of a book: (old book, new book). Moves everything
+    /// the reader did with the old book to the new one, then deletes the old one. If it throws,
+    /// both stay in the library. Called before `onImported`.
+    @ObservationIgnored var onReplaced: (@MainActor (UUID, UUID) async throws -> Void)?
     /// Called when the queue is empty again.
     @ObservationIgnored var onQueueFinished: (() -> Void)?
     private let container: ModelContainer
-    /// Where avatar photos are kept (a replaced file keeps the reader's photo).
-    @ObservationIgnored var coverFolder = CoverStore.directory
     /// What a job imports: a file, or text pasted into the app.
     private enum Source: Sendable {
         /// `scope`: the folder whose security scope covers the file (folder import and sync).
@@ -123,10 +123,9 @@ final class ImportManager {
             let container = self.container
             let jobID = next.id
             let source = next.source
-            let coverFolder = self.coverFolder
             var skipsDuplicates = false
             if case let .file(_, _, skips, _) = source { skipsDuplicates = skips }
-            let result: Result<UUID, Error> = await Task.detached(priority: .userInitiated) {
+            var result: Result<UUID, Error> = await Task.detached(priority: .userInitiated) {
                 // A PDF reports each page: only whole percents reach the main thread, so a
                 // large import does not flood it with updates.
                 let throttle = ProgressThrottle()
@@ -157,18 +156,26 @@ final class ImportManager {
                 case let .replacement(url, oldID):
                     defer { FileStaging.removeIfInboxCopy(url) }
                     return Result {
-                        guard let state = try ReadingStateIO.capture(bookID: oldID, in: ModelContext(container), photoFolder: coverFolder) else {
+                        guard try ModelContext(container).fetchCount(FetchDescriptor<Book>(predicate: #Predicate { $0.id == oldID })) > 0 else {
                             throw BookImportError.unreadable("The book it replaces is no longer in the library.")
                         }
                         let staged = try FileStaging.stage(url)
                         defer { FileStaging.cleanUp(staged) }
                         let book = try FileStaging.convertedIfNeeded(staged)
-                        let newID = try BookImporter.importBook(at: book, into: container, replacing: oldID, sourceName: url.lastPathComponent) { progress($0 * 0.95) }
-                        try ReadingStateIO.apply(state, to: newID, in: ModelContext(container), options: .details, photoFolder: coverFolder)
-                        return newID
+                        return try BookImporter.importBook(at: book, into: container, replacing: oldID, sourceName: url.lastPathComponent) { progress($0 * 0.95) }
                     }
                 }
             }.value
+
+            if case let .success(newID) = result, case let .replacement(_, oldID) = source {
+                do {
+                    try await onReplaced?(oldID, newID)
+                } catch {
+                    // The new version is in the library all the same: show it.
+                    onImported?()
+                    result = .failure(BookImportError.stateNotMoved)
+                }
+            }
 
             let completion = completions.removeValue(forKey: jobID)
             let failure = failures.removeValue(forKey: jobID)
@@ -176,7 +183,6 @@ final class ImportManager {
             case let .success(newID):
                 completion?(newID)
                 jobs.removeAll { $0.id == jobID }
-                if case let .replacement(_, oldID) = source { onReplaced?(oldID, newID) }
                 onImported?()
             case let .failure(error):
                 if case let .duplicate(_, existingID) = error as? BookImportError {
