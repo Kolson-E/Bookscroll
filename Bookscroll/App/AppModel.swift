@@ -613,8 +613,9 @@ final class AppModel {
         guard replace else { return runDeletion(of: [prompt.newID]) }
         return Task {
             do {
-                try await replaceBook(prompt.oldID, with: prompt.newID)
+                let deletion = try await replaceBook(prompt.oldID, with: prompt.newID)
                 libraryDidChange()
+                await deletion?.value
             } catch {
                 errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 await runDeletion(of: [prompt.newID]).value
@@ -625,7 +626,9 @@ final class AppModel {
     /// Moves everything the reader did with `old` to the hidden book `new`, shows `new` and
     /// deletes `old`. The places in the new text are found off the main thread; if the reader
     /// moved or marked something meanwhile, they are found again, so nothing is lost.
-    private func replaceBook(_ old: UUID, with new: UUID) async throws {
+    /// Returns the deletion of `old`, which goes on in the background.
+    @discardableResult
+    private func replaceBook(_ old: UUID, with new: UUID) async throws -> Task<Void, Never>? {
         let container = self.container
         let (oldText, newText) = try await Task.detached(priority: .userInitiated) {
             (try ReadingStateIO.fullText(bookID: old, container: container),
@@ -653,7 +656,7 @@ final class AppModel {
             context.rollback()
             throw error
         }
-        bookWasReplaced(old, by: new)
+        return bookWasReplaced(old, by: new)
     }
 
     /// What the reader has done with the book up to now, also what the feed has not saved yet.
@@ -667,7 +670,7 @@ final class AppModel {
     }
 
     /// The new version takes the old one's shelves and One book selection; the old one goes.
-    private func bookWasReplaced(_ old: UUID, by new: UUID) {
+    private func bookWasReplaced(_ old: UUID, by new: UUID) -> Task<Void, Never>? {
         shelves.replaceEverywhere(old, with: new)
         readingList.replaceEverywhere(old, with: new)
         readingPlans.replaceEverywhere(old, with: new)
@@ -679,7 +682,7 @@ final class AppModel {
         if chosen.contains(old) {
             defaults.set(FeedModeChoice.storage(chosen.map { $0 == old ? new : $0 }), forKey: FeedModeChoice.chosenBooksKey)
         }
-        deleteBook(id: old)
+        return deleteBook(id: old)
     }
 
     /// Queues files and shows the Library, where their progress and errors appear. A folder

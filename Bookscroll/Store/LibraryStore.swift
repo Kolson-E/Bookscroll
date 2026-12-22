@@ -27,6 +27,10 @@ final class LibraryStore: SegmentSource {
     /// title or state shows without a new read.
     private var cachedBooks: [Book]?
 
+    /// Books hidden for deletion in this run. While their rows go in the background, a fetch
+    /// can still return a book whose row is already gone, with `deletionPending` read as false.
+    private var deletedIDs = Set<UUID>()
+
     /// Books in the library, newest first. Books being deleted are left out.
     func allBooks() -> [Book] {
         if let cachedBooks, cachedBooks.allSatisfy({ $0.modelContext != nil && !$0.deletionPending }) {
@@ -36,7 +40,7 @@ final class LibraryStore: SegmentSource {
             predicate: #Predicate { $0.deletionPending == false },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
-        let books = (try? context.fetch(descriptor)) ?? []
+        let books = ((try? context.fetch(descriptor)) ?? []).filter { !deletedIDs.contains($0.id) }
         for book in books { bookCache[book.id] = book }
         cachedBooks = books
         return books
@@ -127,6 +131,7 @@ final class LibraryStore: SegmentSource {
         let books = ids.compactMap { book(id: $0) }
         guard !books.isEmpty else { return }
         for book in books { book.deletionPending = true }
+        deletedIDs.formUnion(ids)
         cachedBooks = nil
         save()
     }
