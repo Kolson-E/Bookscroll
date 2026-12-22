@@ -21,13 +21,13 @@ enum UITestSupport {
     static let largeLibraryLongTitle = "The Long Road"
     /// With the large library: a reading list with every book in it, in sets of 40.
     static let largeReadingListArgument = "-UITestLargeReadingList"
+    /// The feed takes the text of old posts out of memory after 90 posts, not 500: for the test
+    /// of long sessions.
+    static let shortFeedArgument = "-UITestShortFeed"
     /// One book of 400 paragraphs, every third one long enough for "Show more", with the
     /// reader in the middle of it: for the scroll-up test.
     static let tallPostsArgument = "-UITestTallPosts"
     static let tallPostsTitle = "The Tall Tale"
-    /// The feed takes posts off the top of the list after 90 posts, not 500: for the test of
-    /// long sessions.
-    static let shortFeedArgument = "-UITestShortFeed"
     // Settings can be given as launch arguments, for example `-appTheme light`: UserDefaults
     // reads them before the stored values.
 
