@@ -27,8 +27,9 @@ final class LibraryStore: SegmentSource {
     /// title or state shows without a new read.
     private var cachedBooks: [Book]?
 
-    /// Books hidden for deletion in this run. While their rows go in the background, a fetch
-    /// can still return a book whose row is already gone, with `deletionPending` read as false.
+    /// Books hidden for deletion in this run. A test once got such a book back from a fetch
+    /// while its rows were deleted in the background, so the lists do not rely on
+    /// `deletionPending` alone.
     private var deletedIDs = Set<UUID>()
 
     /// Books in the library, newest first. Books being deleted are left out.

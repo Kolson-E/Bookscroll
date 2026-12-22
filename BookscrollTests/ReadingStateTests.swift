@@ -130,7 +130,6 @@ final class ReadingStateTests: XCTestCase {
         let container = try Fixtures.makeContainer()
         let app = AppModel(container: container)
         let kept = try Fixtures.writeBook(title: "Kept", paragraphs: 20, into: ModelContext(container))
-        var ghosts = 0
         for round in 0 ..< 20 {
             let gone = try Fixtures.writeBook(title: "Gone \(round)", paragraphs: 60, seed: round + 2, into: ModelContext(container))
             app.libraryDidChange()
@@ -143,14 +142,10 @@ final class ReadingStateTests: XCTestCase {
                 app.store.invalidateBooks()
                 XCTAssertEqual(app.store.allBooks().map(\.id), [kept])
                 XCTAssertTrue(app.store.allMarks().isEmpty)
-                // TEMPORARY-DIAGNOSTIC
-                let raw = try container.mainContext.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.deletionPending == false }))
-                if raw.count != 1 { ghosts += 1; print("DEBUG: ghost \(raw.map { "\($0.title) \($0.deletionPending)" })") }
                 await Task.yield()
             }
             XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<Book>()), 1)
         }
-        print("DEBUG: ghosts \(ghosts)")
     }
 
     private let otherBook = "Whales sleep upright in the deep.\n\nTheir songs cross whole oceans at night.\n\nSailors once took them for islands."
