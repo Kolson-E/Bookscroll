@@ -51,7 +51,9 @@ enum MOBIConverter {
             guard let offset = field(112), let count = field(116) else {
                 throw BookImportError.unreadable("The Kindle book is damaged (its HUFF/CDIC tables are missing).")
             }
-            let tables = (Int(offset)..<(Int(offset) + Int(count))).compactMap { $0 < records.count ? data.subdata(in: records[$0]) : nil }
+            // Both numbers come from the file: only records that exist are read.
+            let firstTable = min(Int(offset), records.count)
+            let tables = records[firstTable..<min(firstTable + Int(count), records.count)].map { data.subdata(in: $0) }
             var reader = try HuffCDICReader(tables)
             decompress = { try reader.unpack($0) }
         default:
@@ -94,15 +96,14 @@ enum MOBIConverter {
 
         // Pictures: "recindex" (MOBI) and "kindle:embed:" (KF8) count from the first image record.
         func imageRecord(_ number: Int) -> Int? {
-            guard firstImage != Int.max, number >= 0 else { return nil }
-            let index = firstImage + number
-            return index < records.count ? index : nil
+            guard number >= 0, number < records.count, firstImage < records.count - number else { return nil }
+            return firstImage + number
         }
         var imageIndex: [Int: Int] = [:]
         func image(_ source: String) -> Int? {
             var number: Int?
             if source.hasPrefix("recindex:") {
-                number = Int(source.dropFirst("recindex:".count)).map { $0 - 1 }
+                number = Int(source.dropFirst("recindex:".count)).flatMap { $0 > 0 ? $0 - 1 : nil }
             } else if let range = source.range(of: "kindle:embed:") {
                 let code = source[range.upperBound...].prefix { $0.isLetter || $0.isNumber }
                 number = Int(code, radix: 32).map { $0 - 1 }
@@ -255,6 +256,8 @@ struct HuffCDICReader {
     private var minCodes: [UInt64] = []
     private var maxCodes: [UInt64] = []
     private var dictionary: [(data: Data, done: Bool)?] = []
+    /// A text record holds 4 to 64 KB; phrases of a damaged table can double without end.
+    static let maximumRecordSize = 1 << 20
 
     init(_ tables: [Data]) throws {
         guard let huff = tables.first, huff.count >= 16, huff.prefix(8) == Data([0x48, 0x55, 0x46, 0x46, 0, 0, 0, 0x18]) else {
@@ -332,8 +335,8 @@ struct HuffCDICReader {
             n -= length
             bitsLeft -= length
             if bitsLeft < 0 { break }
-            let index = Int((maxCode &- code) >> (32 - UInt64(length)))
-            guard index < dictionary.count, let entry = dictionary[index] else {
+            guard code <= maxCode, let index = Int(exactly: (maxCode - code) >> (32 - UInt64(length))),
+                  index < dictionary.count, let entry = dictionary[index] else {
                 throw BookImportError.unreadable("The Kindle book is damaged (bad compressed text).")
             }
             if entry.done {
@@ -344,6 +347,7 @@ struct HuffCDICReader {
                 dictionary[index] = (expanded, true)
                 output.append(expanded)
             }
+            guard output.count <= Self.maximumRecordSize else { throw BookImportError.unreadable("The Kindle book is damaged (its compressed text never ends).") }
         }
         return output
     }

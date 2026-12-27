@@ -131,7 +131,7 @@ enum DOCXConverter {
                 if name == "title" { levels[id] = 1 }
                 if name.hasPrefix("heading "), let level = Int(name.dropFirst("heading ".count)), (1...6).contains(level) { levels[id] = level }
             case "outlineLvl":
-                guard let id = styleID, levels[id] == nil, let level = attribute(attributes, "val").flatMap(Int.init), level < 6 else { return }
+                guard let id = styleID, levels[id] == nil, let level = attribute(attributes, "val").flatMap(Int.init), (0..<6).contains(level) else { return }
                 levels[id] = level + 1
             default: break
             }
@@ -205,7 +205,7 @@ enum DOCXConverter {
                     .map { TextUtils.singleLine(String($0)) }
                     .joined(separator: "\n")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                let headingLevel = outline.map { $0 + 1 } ?? level
+                let headingLevel = outline.map { min(max($0, 0), 9) + 1 } ?? level
                 if !paragraph.isEmpty {
                     if let headingLevel, (1...6).contains(headingLevel), paragraph.count <= 200 {
                         blocks.append(.heading(level: headingLevel, text: paragraph.replacingOccurrences(of: "\n", with: " ")))
@@ -269,7 +269,7 @@ enum ODTConverter {
                     images = []
                     level = name == "h" ? (attribute(attributes, "outline-level").flatMap(Int.init) ?? 1) : nil
                 }
-            case "s": if depth > 0 { text += String(repeating: " ", count: attribute(attributes, "c").flatMap(Int.init) ?? 1) }
+            case "s": if depth > 0 { text += String(repeating: " ", count: min(max(attribute(attributes, "c").flatMap(Int.init) ?? 1, 0), 100)) }
             case "tab": if depth > 0 { text += " " }
             case "line-break": if depth > 0 { text += "\n" }
             case "image":

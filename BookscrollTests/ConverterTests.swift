@@ -205,6 +205,61 @@ final class ConverterTests: XCTestCase {
         XCTAssertEqual(parsed.paragraphs.map(\.chapter), ["Chapter 1", "Chapter 2"])
     }
 
+    /// Damaged numbers in a Kindle file give an error, or a book without the damaged part. They
+    /// never stop the app.
+    func testDamagedKindleTablesGiveAnError() throws {
+        // Every code is longer than its table says: the phrase number would not fit in an Int.
+        var huff = Data([0x48, 0x55, 0x46, 0x46, 0, 0, 0, 0x18])
+        huff.appendBE32(16)
+        huff.appendBE32(16 + 1024)
+        for _ in 0..<256 { huff.appendBE32(8) }
+        for _ in 0..<32 {
+            huff.appendBE32(.max)
+            huff.appendBE32(0)
+        }
+        var cdic = Data([0x43, 0x44, 0x49, 0x43, 0, 0, 0, 0x10])
+        cdic.appendBE32(.max)
+        cdic.appendBE32(63)
+        cdic.append(Data(count: 16))
+        var reader = try HuffCDICReader([huff, cdic])
+        XCTAssertThrowsError(try reader.unpack(Data([0xFF, 0xFE, 0xFD, 0xFC])))
+
+        // The table count is the largest number there is, and a picture has a number like it.
+        let html = Data("<p>\(prose("fox"))</p><img recindex=\"9223372036854775807\"/>".utf8)
+        for compression: UInt16 in [1, 17480] {
+            var header = mobiHeader(compression: compression, textLength: html.count, textRecords: 1, firstImage: 2, title: "Bad", author: "Ana")
+            header.replaceSubrange(112..<120, with: Data(repeating: 0xFF, count: 8))
+            let url = folder.appendingPathComponent("bad\(compression).mobi")
+            try palmDatabase(type: "BOOKMOBI", records: [header, html, Self.png]).write(to: url)
+            if compression == 1 {
+                XCTAssertEqual(try EPUBConverter.convertedBook(url).images.count, 0)
+            } else {
+                XCTAssertThrowsError(try EPUBConverter.convertedBook(url))
+            }
+        }
+    }
+
+    func testDamagedNumbersInWordAndOpenDocumentFiles() throws {
+        let odt = folder.appendingPathComponent("bad.odt")
+        let content = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+        <office:body><office:text><text:p>\(prose("wolf"))<text:s text:c="-1"/> End<text:s text:c="9223372036854775807"/>.</text:p></office:text></office:body></office:document-content>
+        """
+        try ZipWriter.write(entries: [("content.xml", Data(content.utf8))], to: odt)
+        XCTAssertTrue(try EPUBConverter.convertedBook(odt).hasText)
+
+        let docx = folder.appendingPathComponent("bad.docx")
+        let document = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+        <w:p><w:pPr><w:outlineLvl w:val="9223372036854775807"/></w:pPr><w:r><w:t>\(prose("bear"))</w:t></w:r></w:p>
+        </w:body></w:document>
+        """
+        try ZipWriter.write(entries: [("word/document.xml", Data(document.utf8))], to: docx)
+        XCTAssertTrue(try EPUBConverter.convertedBook(docx).hasText)
+    }
+
     func testAPDBFileThatIsNotABookIsNotOffered() throws {
         let url = folder.appendingPathComponent("debug.pdb")
         try Data("Microsoft C/C++ MSF 7.00\r\n".utf8 + Data(count: 100)).write(to: url)

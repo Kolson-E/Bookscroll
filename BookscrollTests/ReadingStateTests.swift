@@ -292,6 +292,27 @@ final class ReadingStateTests: XCTestCase {
         XCTAssertEqual(app.shelves.shelves.first?.bookIDs, [id])
     }
 
+    /// Any number in a damaged backup file gives a place inside the book.
+    func testDamagedNumbersInABackupAreSafe() {
+        let text = String(repeating: "Some words here. ", count: 20) as NSString
+        for offset in [-1, .min, .max, 5] {
+            for total in [-1, 0, 1, .max] {
+                let place = TextAnchoring.locate(TextAnchor(offset: offset, total: total, text: "Not in the book"), in: text)
+                XCTAssertTrue((0...text.length).contains(place), "\(offset) of \(total)")
+                let known = TextAnchoring.locate(TextAnchor(offset: offset, total: total, text: "words"), in: text)
+                XCTAssertTrue((0...text.length).contains(known))
+            }
+        }
+        let mark = MarkState(kind: "highlight", start: TextAnchor(offset: .max, total: 1, text: ""), length: .max, createdAt: .now)
+        let state = BookState(
+            title: "", author: "", format: "text", totalCharacters: 0, position: mark.start, finishedAt: nil, lastReadAt: nil,
+            addedAt: .now, hiddenFromMix: false, snoozedUntil: nil, feedWeight: 1, showsCover: true, photo: nil, marks: [mark]
+        )
+        let resolved = ReadingStateIO.resolve(state, in: text)
+        XCTAssertEqual(resolved.position, text.length - 1)
+        XCTAssertEqual(resolved.marks.map { [$0.start, $0.end] }, [[text.length - 1, text.length]])
+    }
+
     func testBackupMatchingRules() {
         func state(_ title: String, _ author: String, _ format: String, _ total: Int) -> BookState {
             BookState(

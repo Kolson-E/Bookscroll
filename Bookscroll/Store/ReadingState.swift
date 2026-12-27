@@ -32,11 +32,12 @@ enum TextAnchoring {
     static func locate(_ anchor: TextAnchor, in text: NSString) -> Int {
         guard text.length > 0 else { return 0 }
         let anchorText = anchor.text as NSString
-        if anchorText.length > 0, anchor.offset + anchorText.length <= text.length,
+        // The numbers can come from a damaged backup file: any value must be safe.
+        if anchorText.length > 0, anchor.offset >= 0, anchor.offset <= text.length - anchorText.length,
            text.substring(with: NSRange(location: anchor.offset, length: anchorText.length)) == anchor.text {
             return anchor.offset
         }
-        let fraction = anchor.total > 0 ? Double(anchor.offset) / Double(anchor.total) : 0
+        let fraction = anchor.total > 0 ? min(max(Double(anchor.offset) / Double(anchor.total), 0), 1) : 0
         let expected = Int((fraction * Double(text.length)).rounded())
         for probe in [anchor.text, anchorText.length > 16 ? anchorText.substring(to: 16) : nil] {
             guard let probe, (probe as NSString).length >= 8,
@@ -208,7 +209,7 @@ enum ReadingStateIO {
             // Likes were removed; a saved like comes back as a bookmark.
             if kind == .like { kind = .bookmark }
             let start = min(TextAnchoring.locate(saved.start, in: text), total - 1)
-            let end = min(start + max(1, saved.length), total)
+            let end = min(start + min(max(1, saved.length), total), total)
             let color = saved.color.flatMap(MarkColor.init) ?? .noHighlight
             return Resolved.ResolvedMark(kind: kind, start: start, end: end, createdAt: saved.createdAt, color: color)
         }
