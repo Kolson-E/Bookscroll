@@ -477,7 +477,8 @@ enum LibraryContainer {
 
     /// Opens the library when the app starts. A failure leaves the file as it is.
     static func openAtLaunch(url: URL = defaultStoreURL, defaults: UserDefaults = .standard) throws -> ModelContainer {
-        // Application Support, where the library is, does not exist on first launch.
+        // The library's folder does not exist on first launch. It is Application Support, or, with
+        // the App Group entitlement, the group's own.
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         // Space left by deleted books goes back to the phone (see `LibraryCompactor`).
         LibraryCompactor.compactBeforeOpening(storeURL: url, defaults: defaults)

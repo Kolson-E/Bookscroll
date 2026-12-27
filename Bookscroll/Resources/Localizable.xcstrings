@@ -1,55 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%lld files were not imported. Sync Now tries them again." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld file was not imported. Sync Now tries it again."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld files were not imported. Sync Now tries them again."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Done · %lld books" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Done · %lld book"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Done · %lld books"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Import DRM-free books: EPUB, PDF, text, Markdown, HTML, RTF, Kindle or Word. Books with DRM, such as Apple Books purchases, cannot be imported." : {},
-    "Not in your library. Import it, then paste the list again." : {},
-    "Sizes are estimates: each book gets a share of the library and the search index in proportion to its length. Swipe left on a book to delete it. The space goes back to your iPhone, sometimes after the next launch." : {},
-    "The backup holds each book’s place, finish date, Mix settings, title, author, avatar photo, bookmarks (with their colours) and highlights, your shelves, reading list and reading plans, and your reading stats. It does not hold the books themselves, book covers and pictures, or your settings." : {},
-    "The Mix settings and details of each book in the backup replace the ones in your library, and so do its place and finish date, unless you read the book after the backup was made." : {},
     "— %@" : {},
     "“" : {},
     "%@" : {},
@@ -163,6 +114,28 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld books"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files were not imported. Sync Now tries them again." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was not imported. Sync Now tries it again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were not imported. Sync Now tries them again."
                 }
               }
             }
@@ -305,6 +278,28 @@
     "Dismiss" : {},
     "Dismiss error for %@" : {},
     "Done" : {},
+    "Done · %lld books" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Done · %lld book"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Done · %lld books"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Double-tap to bookmark" : {},
     "Double-tap to read in context" : {},
     "Drop to import" : {},
@@ -358,6 +353,7 @@
     "Import books" : {},
     "Import Books" : {},
     "Import DRM-free books or paste text to fill your feed." : {},
+    "Import DRM-free books: EPUB, PDF, text, Markdown, HTML, RTF, Kindle or Word. Books with DRM, such as Apple Books purchases, cannot be imported." : {},
     "Import your books first. A restore finds each book by its title, author and length, and puts back its place and details; marks it does not have yet are added." : {},
     "Importing" : {},
     "Importing %lld%%" : {},
@@ -415,6 +411,7 @@
     "Normal amount" : {},
     "Not bookmarked" : {},
     "Not Finished" : {},
+    "Not in your library. Import it, then paste the list again." : {},
     "Now: %@ of %lld sets" : {
       "localizations" : {
         "en" : {
@@ -539,6 +536,7 @@
     "Shows the whole post" : {},
     "Shows your reading time, speed and time left" : {},
     "Size" : {},
+    "Sizes are estimates: each book gets a share of the library and the search index in proportion to its length. Swipe left on a book to delete it. The space goes back to your iPhone, sometimes after the next launch." : {},
     "Skimmed today" : {},
     "Snooze book for a day" : {},
     "Snooze book for a week" : {},
@@ -565,9 +563,11 @@
     "Tells you how long you read today and your streak." : {},
     "Text" : {},
     "That book is not in your library." : {},
+    "The backup holds each book’s place, finish date, Mix settings, title, author, avatar photo, bookmarks (with their colours) and highlights, your shelves, reading list and reading plans, and your reading stats. It does not hold the books themselves, book covers and pictures, or your settings." : {},
     "The book goes on the new shelf." : {},
     "The books stay in your library." : {},
     "The feed mixes the books of a set. The next set starts when every book in this set is finished. A book is in one set only: choosing it here moves it from its old set." : {},
+    "The Mix settings and details of each book in the backup replace the ones in your library, and so do its place and finish date, unless you read the book after the backup was made." : {},
     "The shelf keeps these books, and the feed shows it." : {},
     "The text of this book is missing. Import the same file again to get it back." : {},
     "The text of “%@” is different from this book. If you replace it, the old text is deleted, and your place, bookmarks and highlights can move to other words." : {},

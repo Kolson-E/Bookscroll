@@ -63,8 +63,7 @@ progress".
 
 CI (`.github/workflows/ci.yml`) runs `xcodegen generate` and `xcodebuild test` on a macOS
 runner against the newest available iPhone simulator. It runs only when you start it
-(Actions › CI › Run workflow), so it does not use the private repository's macOS minutes on
-every push.
+(Actions › CI › Run workflow), for all tests or for the ones you name.
 
 ## Install with AltStore (Windows PC, free)
 
@@ -75,7 +74,7 @@ with your Apple ID.
 
 **Build the app file.** The release does not update by itself: a new version appears there only
 after a build runs. In the GitHub app or on github.com: Actions › AltStore build › Run workflow,
-choose branch `claude/new-session-c3goac`, then **Run workflow**. Wait about 3 minutes for the
+choose branch `main`, then **Run workflow**. Wait about 3 minutes for the
 green check. The repository is public, so Safari downloads `Bookscroll.ipa` without signing in.
 
 **On the Windows PC (one time):**
@@ -114,7 +113,7 @@ can be on Ethernet while the phone is on Wi-Fi. iTunes does not need to be open.
 | AltStore cannot find the PC | Check that AltServer is in the tray, the phone is unlocked, and both are on the same main network (not a guest network). Then try again. |
 | App limit | A free Apple ID allows 3 sideloaded apps at a time. AltStore is one; Bookscroll and its widget extension may count as two. |
 | Widgets | The app finds the app group that AltStore makes (`group.<bundle id>.<team id>`). If the widgets still show "No book in progress", the rest of the app works the same. |
-| Update the app | Run the workflow again (branch `claude/new-session-c3goac`), download the new `Bookscroll.ipa` in Safari, and open it in AltStore. Your library stays. |
+| Update the app | Run the workflow again (branch `main`), download the new `Bookscroll.ipa` in Safari, and open it in AltStore. Your library stays. |
 | Not checked | AltStore and the iPhone install cannot be tested in CI. The build and the `.ipa` are. |
 
 **SideStore** (sidestore.io) installs the same `.ipa` and renews it from the phone itself, so the
@@ -205,7 +204,7 @@ the Books library. Import DRM-free files instead:
 | Files picker | Library tab → **+** → **Choose Files**, or **Import Books** on the empty Feed or Library screen. Pick one or more files from iCloud Drive, On My iPhone or any file provider. The picker's **Recents** and search also find book files. |
 | Open in Bookscroll | In Files, Mail, Safari downloads or another app: Share → **Bookscroll**. The app opens on the Library tab and imports the file. |
 | A folder | In the Files picker, pick a folder: every book file in it and its subfolders is queued. Books already in the library are skipped without an error. |
-| Synced folder | Settings › **Synced folder** › **Choose Folder…**. Each new book file in that folder (and its subfolders) is imported when the app opens or comes back to the front, or on **Sync Now**. A file is imported once, by its path. Removing a file does not delete the book; a deleted book is not imported again. iCloud files that are not downloaded yet are asked to download and come in on the next sync. |
+| Synced folder | Settings › **Synced folder** › **Choose Folder…**. Each new book file in that folder (and its subfolders) is imported when the app opens or comes back to the front, or on **Sync Now**. A file is imported once, by its path; one that failed is tried again on **Sync Now**. Removing a file does not delete the book; a deleted book is not imported again. iCloud files that are not downloaded yet are asked to download and come in on the next sync. |
 | Paste Text | Library toolbar → **Paste Text**. |
 | Kindle, Word and other formats | Import a MOBI, AZW, AZW3, PRC or PDB (Kindle without DRM), DOCX, ODT, FB2/FBZ or RTFD file any of the ways above. A pop-up asks **Convert and Import**, **Always Convert** or **Don’t Import**; Bookscroll converts the file to EPUB and imports the EPUB. Your file stays as it is. Settings › **EPUB Conversion** › **Kindle and Word files** sets Ask Each Time (default), Always Convert or Never Convert. |
 | Convert to EPUB (manual) | Library tab → **+** → **Convert to EPUB…**, or Settings › **EPUB Conversion** › **Convert Files to EPUB…**. Pick files of the formats above, or RTF, HTML, Markdown, text or PDF. Each converts in the background with its status; then **Save to Files**, **Share** or **Add to Library** (one file, or all). Converted copies left unused are removed after a day. |
@@ -254,7 +253,7 @@ and a word count. **Add** queues it like a file import.
 | Library | Import, see cover, title, author, format, progress and Mix status, swipe to delete. **+ › Select**: tick books, or **Select All** / **Deselect All** (the shown books), then **Delete (n)** deletes them together in one step; deleting keeps your place in the list; **Done** leaves select mode. **Import › Folder as Reading Plan…** (see Reading plans). **Sort and filter** (toolbar left): sort by recently read, recently added, title, author or progress; show all books, reading, not started, finished or hidden from Mix; EPUB, PDF or text formats only. **Reading Stats** (toolbar left): reading time today and this week, words today, streak, a chart of the last 14 days, speed, total time, books finished this year, and the time left in each book you are reading. **Paste Text** (toolbar right) adds text as a book. Touch and hold a book for **Jump to…**, **Mark as Finished**, **Edit Details…** (with **Replace File…**: a new version of the book takes over its place, marks, details and shelves; where the text changed they go to the nearest matching words; a file with a different text replaces the book only after you confirm), **Hide from Mix**, **Snooze**, and **How often** (less, normal, more). **Search** finds books by title or author and paragraphs by their words (all words must match; the last word can be the start of a word). A paragraph opens the reader there. |
 | Shelves | Your own groups of books (a book can be on more than one shelf), and your reading plans above them. **+ › New Shelf**, **+ › Reading Plan from Folder…** or **+ › Select**; rename, reorder (Edit), delete (the books stay in the library). **+ › Select**: tick plans and shelves, or **Select All** / **Deselect All**, then **Delete (n)** deletes them together; **Done** leaves select mode. In a shelf: **Add or Remove Books…**, reorder, swipe to remove, and **Read as Feed**: a Mix of only the shelf's books. In the Library, touch and hold a book for **Add to Shelf**. |
 | Saved | **Bookmarks** (your saved places, as a feed) and **Highlights**, newest first. Under Bookmarks, colour chips (All, No highlight, Yellow, Red, Blue, each with its count) show only the bookmarks of one colour. A highlight shows the exact text; tap it to read around it. Touch and hold for Copy with citation, Share as image, Remove highlight. |
-| Settings | Theme, accent colour, density, post font and text size (used by the reader too), maximum words per post, focus mode, double-tap to bookmark. **Synced folder** (see Getting books in). **Back Up and Restore**: export a JSON file with every book's place, finish date, Mix settings, title, author, avatar photo and marks, and the shelves (not the books or settings); restore it after importing the books again (books are found by title, author and length; marks are not added twice). **Storage**: total space, split into library, search index, and covers and photos; every book with its estimated size, largest first (its share of the library and index follows its length); swipe to delete. |
+| Settings | Theme, accent colour, density, post font and text size (used by the reader too), maximum words per post, focus mode, double-tap to bookmark. **Synced folder** (see Getting books in). **Back Up and Restore**: export a JSON file with every book's place, finish date, Mix settings, title, author, avatar photo and marks, the shelves, reading list and reading plans, and the reading stats (not the books or settings); restore it after importing the books again (books are found by title, author and length; marks are not added twice; a book you read after the backup keeps its place). **Storage**: total space, split into library, search index, and covers and photos; every book with its estimated size, largest first (its share of the library and index follows its length); swipe to delete. |
 
 On a post:
 
@@ -278,7 +277,8 @@ changes between redraws. Books never opened sort after the ones you read, newest
 
 **Finished** books leave Mix (One book mode still shows them), show "Finished" and the date in
 the Library, and count as complete in the progress sort. **Mark as Not Finished** brings a book
-back. Finishing is a Library action only.
+back. The feed also marks a book as finished when you scroll past its last post, or when you
+have read the last screen of it.
 
 **Pictures in books.** An EPUB's pictures show under the post they follow, as on X: the post's
 text, then the picture at full width with rounded corners (a picture taller than 4:5 is cut to
@@ -318,8 +318,8 @@ text over the counted time, after 10 minutes of reading; until then the app uses
 minute (a word is 6 characters). The speed is measured only from reading since the skim filter
 came in: earlier reading counted skimming. Each book in the Library shows
 "N% read · about X left" at that speed (rounded to 5 minutes, or 1 minute under 10 minutes).
-Stats are kept per day in `Application Support/ReadingStats.json`, outside the database and
-the backup.
+Stats are kept per day in `Application Support/ReadingStats.json`, outside the database, and
+are part of a backup.
 
 **Widgets, Live Activity, Spotlight, Shortcuts, Focus.**
 
@@ -624,12 +624,12 @@ styles (Paragraphs and Passages) held the whole book twice.
   the next launch removes the hidden copy and the old book stays.
 - A new book's ordinal is above every ordinal used by any book or segment, so its keys can
   never collide with old rows.
-- Reading positions save while you scroll (at most every 5 seconds), when you use "Continue
-  in feed from here", and when the app leaves the foreground. A crash loses at most a few
-  seconds of position.
+- Reading positions save 1.5 seconds after the feed stops moving, when you use "Continue in feed
+  from here", and when you leave the feed or the app. A feed that never stops saves after about a
+  minute. When a save fails (a full disk), the app says so once and tries again at the next
+  change (`Store/LibrarySaver.swift`).
 - The store opens through a versioned schema and a migration plan (`BookscrollMigrationPlan`,
-  `Models/Schema.swift`). V1 and V2 are frozen copies of the models; V3 (finished and last read
-  dates, language, source file, cover choice, and the `Shelf` entity) uses the live models.
+  `Models/Schema.swift`). V1, V2 and V3 are frozen copies of the models; V4 uses the live models.
   Tests open an unversioned V1 library, a V1 library and a V2 library with the current app.
   A model change adds a schema and a migration stage, so an update never needs to delete the
   library.
@@ -644,7 +644,7 @@ styles (Paragraphs and Passages) held the whole book twice.
 
 SwiftData has no full-text search, so Bookscroll keeps a second SQLite file
 (`Search/SearchIndex.swift`). With SQLite 3.43 or later (iOS 18 and later) it is
-`Application Support/SearchWords.sqlite`, a **contentless** FTS5 index: it holds only the word
+`Application Support/SearchWords2.sqlite`, a **contentless** FTS5 index: it holds only the word
 list (which words occur in which paragraphs), not a copy of the text. Each entry's row id is
 the paragraph's segment key (book ordinal and paragraph index), so a match leads straight to
 the paragraph; the line under a result is made from the paragraph's own text
@@ -668,7 +668,6 @@ rewrites the file once (VACUUM) before the library opens and switches it to incr
 from then on every deletion returns its pages to the phone at once, in the background.
 Compaction only moves and returns pages; no row changes, and a unit test checks that a kept
 book is byte for byte the same afterwards.
-The search screen comes in a later phase; this part is the engine.
 
 ### Feed performance
 
@@ -842,7 +841,7 @@ property is named `passagesOnly` because that is what it means.
 
 ## Tests
 
-`BookscrollTests` (XCTest, 321 tests):
+`BookscrollTests` (XCTest, 454 tests):
 
 | Area | File |
 |---|---|
@@ -882,7 +881,7 @@ property is named `passagesOnly` because that is what it means.
 | Reading plans: books read one after another in one feed (plan order, a "next book" line, threads, no percent), finished books skipped, earlier posts and "you were here", finishing a book moves the same feed on to the next, a folder becomes one plan in file-number order without duplicates, every file not added is reported with its reason (formats, failures, the same book twice), an EPUB saved as a folder imports, a large folder (121 books in 12 numbered folders among other files) accounts for every file in order, an import cut short goes on at the next launch, the store, progress, backups; deleting several reading list sets | `ReadingPlanTests.swift` |
 | Library sort and filter, title and author filing, finished books and Mix, language detection, cover storage and cache, EPUB covers (declared or from the cover page) and PDF covers, file facts, edit details, avatar photos, shelves and the shelf feed | `LibraryTests.swift` |
 
-`BookscrollUITests` (XCUITest, 30 tests) drive the app on a simulator with a seeded in-memory
+`BookscrollUITests` (XCUITest, 42 tests) drive the app on a simulator with a seeded in-memory
 library:
 
 - Empty library, Files picker, Find Books (its folder picker, from the + menu and the empty Library), bookmark, bookmark colours in Saved, Saved tab, read in context, Continue in feed,
@@ -924,7 +923,8 @@ library:
 
 ## Verification status
 
-CI on GitHub Actions runs every test on this configuration:
+CI on GitHub Actions uses this configuration. A run covers every test, or only the ones its
+`only` filter names:
 
 | Runner | Xcode | Simulator |
 |---|---|---|
