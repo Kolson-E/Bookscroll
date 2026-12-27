@@ -32,6 +32,11 @@ struct FolderSyncView: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("folderSync.choose")
                 }
+                if sync.isOn && sync.waitingCount > 0 {
+                    Text("\(sync.waitingCount) files were not imported. Sync Now tries them again.")
+                        .foregroundStyle(Theme.primaryText)
+                        .accessibilityIdentifier("folderSync.waiting")
+                }
                 if let error = sync.errorMessage {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Theme.primaryText)
@@ -74,7 +79,7 @@ struct FolderSyncView: View {
     }
 
     private func syncNow() {
-        sync.syncInBackground { count in
+        sync.syncNow { count in
             if count > 0 { app.selectedTab = .library }
         }
     }

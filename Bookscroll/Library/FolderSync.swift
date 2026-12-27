@@ -139,6 +139,11 @@ enum FolderScan {
 /// - Deleting a book in Bookscroll does not bring it back; removing a file from the folder
 ///   does not delete the book.
 /// - A file that is already in the library is skipped without an error.
+/// - A file counts as imported only when its import ended well. If the app stops during a large
+///   first sync, the next sync goes on with the files that are left.
+/// - A file that failed, or that the reader did not want to convert, is tried again only on
+///   Sync Now, so the app does not ask or fail again at each launch. The same goes for a file
+///   whose import was cut short `maximumStarts` times: it may be the file that stops the app.
 @MainActor
 @Observable
 final class FolderSync {
@@ -147,7 +152,8 @@ final class FolderSync {
         static let name = "folderSyncName"
         static let seen = "folderSyncSeen"
         static let lastSync = "folderSyncLast"
-        static let all = [bookmark, name, seen, lastSync]
+        static let starts = "folderSyncStarts"
+        static let all = [bookmark, name, seen, lastSync, starts]
     }
 
     private(set) var folderName: String?
@@ -155,13 +161,24 @@ final class FolderSync {
     /// Files queued by the last sync.
     private(set) var lastSyncCount = 0
     var errorMessage: String?
+    /// Imports started and not ended well, by path in the folder. At `maximumStarts` only Sync
+    /// Now tries the file again.
+    private var starts: [String: Int] = [:]
+    static let maximumStarts = 2
+
+    /// Files that only Sync Now tries again.
+    var waitingCount: Int { starts.values.filter { $0 >= Self.maximumStarts }.count }
 
     var isOn: Bool { bookmark != nil }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var bookmark: Data?
+    /// Files that were imported, or were in the library already, by path in the folder.
     @ObservationIgnored private var seen: Set<String>
-    /// Queues files for import. `scope` is the folder whose security scope covers them.
+    /// Files queued in this run whose import has not ended, with their path in the folder.
+    @ObservationIgnored private var queued: [URL: String] = [:]
+    /// Queues files for import. `scope` is the folder whose security scope covers them. The
+    /// importer reports each file with `importStarted` and `importEnded`.
     @ObservationIgnored var enqueue: ([URL], URL) -> Void = { _, _ in }
 
     init(defaults: UserDefaults = .standard) {
@@ -170,6 +187,7 @@ final class FolderSync {
         folderName = defaults.string(forKey: Key.name)
         seen = Set(defaults.stringArray(forKey: Key.seen) ?? [])
         lastSync = defaults.object(forKey: Key.lastSync) as? Date
+        starts = defaults.dictionary(forKey: Key.starts) as? [String: Int] ?? [:]
     }
 
     /// Starts syncing `folder` (from the Files picker) and imports what is in it now. The
@@ -182,6 +200,8 @@ final class FolderSync {
             bookmark = data
             folderName = FileManager.default.displayName(atPath: folder.path)
             seen = []
+            starts = [:]
+            queued = [:]
             errorMessage = nil
             save()
         } catch {
@@ -197,11 +217,56 @@ final class FolderSync {
         bookmark = nil
         folderName = nil
         seen = []
+        starts = [:]
+        queued = [:]
         lastSync = nil
         lastSyncCount = 0
         errorMessage = nil
         for key in Key.all { defaults.removeObject(forKey: key) }
     }
+
+    // MARK: Results
+
+    /// The import of `file` begins. Written down first: if the app stops during it, the next
+    /// launch knows.
+    func importStarted(_ file: URL) {
+        guard let key = queued[file] else { return }
+        starts[key, default: 0] += 1
+        save()
+    }
+
+    /// The import of `file` ended. `isInLibrary`: the book is in the library now (also when it
+    /// was there before); false when the import failed or the reader did not want the file.
+    func importEnded(_ file: URL, isInLibrary: Bool) {
+        guard let key = queued.removeValue(forKey: file) else { return }
+        if isInLibrary {
+            seen.insert(key)
+            starts[key] = nil
+        } else {
+            starts[key] = Self.maximumStarts
+        }
+        save()
+    }
+
+    /// Sync Now: also tries the files again that automatic syncs leave out.
+    func syncNow(completion: ((Int) -> Void)? = nil) {
+        starts = [:]
+        save()
+        syncInBackground(completion: completion)
+    }
+
+    /// The files of a scan to import now, by path in the folder. They count as queued.
+    private func takeNew(_ files: [String: URL]) -> [URL] {
+        let waiting = Set(queued.values)
+        let keys = files.keys.filter { !seen.contains($0) && !waiting.contains($0) && starts[$0, default: 0] < Self.maximumStarts }
+        return keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.compactMap { key in
+            guard let file = files[key] else { return nil }
+            queued[file] = key
+            return file
+        }
+    }
+
+    // MARK: Sync
 
     /// Queues the files that have not been imported before. Returns how many.
     @discardableResult
@@ -214,11 +279,11 @@ final class FolderSync {
             return 0
         }
         errorMessage = nil
-        var new: [URL] = []
+        var files: [String: URL] = [:]
         for file in FolderScan.bookFiles(in: folder, includingConvertible: true) {
-            let key = FolderScan.relativePath(of: file, in: folder)
-            if seen.insert(key).inserted { new.append(file) }
+            files[FolderScan.relativePath(of: file, in: folder)] = file
         }
+        let new = takeNew(files)
         lastSync = now
         lastSyncCount = new.count
         save()
@@ -254,10 +319,7 @@ final class FolderSync {
                 return
             }
             errorMessage = nil
-            var new: [URL] = []
-            for key in files.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) where seen.insert(key).inserted {
-                if let file = files[key] { new.append(file) }
-            }
+            let new = takeNew(files)
             lastSync = now
             lastSyncCount = new.count
             save()
@@ -291,5 +353,6 @@ final class FolderSync {
         defaults.set(folderName, forKey: Key.name)
         defaults.set(seen.sorted(), forKey: Key.seen)
         defaults.set(lastSync, forKey: Key.lastSync)
+        defaults.set(starts, forKey: Key.starts)
     }
 }

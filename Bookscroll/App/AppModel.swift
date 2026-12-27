@@ -335,9 +335,14 @@ final class AppModel {
             guard let self else { return }
             let convertible = urls.filter(EPUBConverter.needsConversion)
             let books = urls.filter { !EPUBConverter.needsConversion($0) }
-            self.importer.enqueue(books, scope: folder, skipsDuplicates: true)
+            self.importSynced(books, from: folder)
             self.confirmConversion(of: convertible) { [weak self] convert in
-                if convert { self?.importer.enqueue(convertible, scope: folder, skipsDuplicates: true) }
+                guard let self else { return }
+                if convert {
+                    self.importSynced(convertible, from: folder)
+                } else {
+                    for file in convertible { self.folderSync.importEnded(file, isInLibrary: false) }
+                }
             }
         }
         // Finish deletions that were cut short when the app last stopped.
@@ -350,6 +355,15 @@ final class AppModel {
         refreshCoverChoices()
         // Go on with folder imports into reading plans that Bookscroll closed during.
         resumePlanImports()
+    }
+
+    /// Imports files of the synced folder, which hears how each import ends.
+    private func importSynced(_ files: [URL], from folder: URL) {
+        importer.enqueue(
+            files, scope: folder, skipsDuplicates: true,
+            started: { [weak self] index in self?.folderSync.importStarted(files[index]) },
+            completion: { [weak self] index, id in self?.folderSync.importEnded(files[index], isInLibrary: id != nil) }
+        )
     }
 
     // MARK: Text stored once

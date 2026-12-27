@@ -1,6 +1,28 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld files were not imported. Sync Now tries them again." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was not imported. Sync Now tries it again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were not imported. Sync Now tries them again."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "— %@" : {},
     "“" : {},
     "%@" : {},

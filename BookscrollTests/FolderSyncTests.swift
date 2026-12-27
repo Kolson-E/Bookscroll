@@ -86,6 +86,7 @@ final class FolderSyncTests: XCTestCase {
         sync.enqueue = { urls, scope in
             XCTAssertEqual(scope.standardizedFileURL.resolvingSymlinksInPath(), self.folder.standardizedFileURL.resolvingSymlinksInPath())
             queued.append(self.names(urls))
+            for url in urls { sync.importEnded(url, isInLibrary: true) }
         }
 
         let chosen = expectation(description: "first sync")
@@ -105,7 +106,10 @@ final class FolderSyncTests: XCTestCase {
         // A new FolderSync (the next launch) reads the folder and the files it has seen.
         let next = FolderSync(defaults: defaults)
         var nextQueued: [URL] = []
-        next.enqueue = { urls, _ in nextQueued += urls }
+        next.enqueue = { urls, _ in
+            nextQueued += urls
+            for url in urls { next.importEnded(url, isInLibrary: true) }
+        }
         XCTAssertTrue(next.isOn)
         XCTAssertEqual(next.folderName, folder.lastPathComponent)
         XCTAssertEqual(next.sync(), 0)
@@ -120,6 +124,65 @@ final class FolderSyncTests: XCTestCase {
         for key in FolderSync.Key.all {
             XCTAssertNil(defaults.object(forKey: key), key)
         }
+    }
+
+    /// The app stops after the first of three files: the next launch imports the other two. A
+    /// file that failed or was declined waits for Sync Now.
+    func testASyncCutShortGoesOnAtTheNextLaunch() async throws {
+        try file("one.txt")
+        try file("three.txt")
+        try file("two.txt")
+        let sync = FolderSync(defaults: defaults)
+        sync.enqueue = { urls, _ in
+            sync.importStarted(urls[0])
+            sync.importEnded(urls[0], isInLibrary: true)
+            sync.importStarted(urls[1])
+        }
+        let chosen = expectation(description: "first sync")
+        sync.choose(folder) { _ in chosen.fulfill() }
+        await fulfillment(of: [chosen], timeout: 30)
+        XCTAssertEqual(sync.sync(), 0, "The files in the queue are not queued again")
+
+        let next = FolderSync(defaults: defaults)
+        var queued: [String] = []
+        next.enqueue = { urls, _ in
+            queued += self.names(urls)
+            for url in urls {
+                next.importStarted(url)
+                next.importEnded(url, isInLibrary: url.lastPathComponent == "two.txt")
+            }
+        }
+        XCTAssertEqual(next.sync(), 2)
+        XCTAssertEqual(queued, ["three.txt", "two.txt"])
+        XCTAssertEqual(next.waitingCount, 1)
+        XCTAssertEqual(next.sync(), 0)
+
+        let later = FolderSync(defaults: defaults)
+        later.enqueue = { urls, _ in queued += self.names(urls) }
+        XCTAssertEqual(later.sync(), 0, "The app does not try the failed file again by itself")
+        let again = expectation(description: "Sync Now")
+        later.syncNow { count in
+            XCTAssertEqual(count, 1)
+            again.fulfill()
+        }
+        await fulfillment(of: [again], timeout: 30)
+        XCTAssertEqual(queued.last, "three.txt")
+    }
+
+    /// A file that stops the app each time is left out after two tries.
+    func testAFileThatStopsTheAppIsNotTriedForEver() async throws {
+        try file("bad.txt")
+        let first = FolderSync(defaults: defaults)
+        first.enqueue = { urls, _ in first.importStarted(urls[0]) }
+        let chosen = expectation(description: "first sync")
+        first.choose(folder) { _ in chosen.fulfill() }
+        await fulfillment(of: [chosen], timeout: 30)
+        let second = FolderSync(defaults: defaults)
+        second.enqueue = { urls, _ in second.importStarted(urls[0]) }
+        XCTAssertEqual(second.sync(), 1)
+        let third = FolderSync(defaults: defaults)
+        XCTAssertEqual(third.sync(), 0)
+        XCTAssertEqual(third.waitingCount, 1)
     }
 
     func testAMissingFolderShowsAnError() async throws {
