@@ -18,3 +18,6 @@ xcodebuild.log
 
 # Your signing team and bundle id (see README › Run on your own devices)
 Support/Local.xcconfig
+
+# Python
+__pycache__/

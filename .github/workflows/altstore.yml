@@ -23,15 +23,16 @@ jobs:
     env:
       TAG: altstore
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Install XcodeGen
+        run: .github/scripts/install_xcodegen.sh
+
       - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate
+        run: xcodegen generate
 
       - name: Build for iPhone (Release, not signed)
         run: |
@@ -89,7 +90,7 @@ jobs:
           echo "::notice::Bookscroll.ipa is on $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
       - name: Keep a copy with the run
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Bookscroll-ipa
           path: Bookscroll.ipa
