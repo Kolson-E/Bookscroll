@@ -167,7 +167,10 @@ final class FolderSync {
     static let maximumStarts = 2
 
     /// Files that only Sync Now tries again.
-    var waitingCount: Int { starts.values.filter { $0 >= Self.maximumStarts }.count }
+    var waitingCount: Int {
+        let inQueue = Set(queued.values)
+        return starts.filter { $0.value >= Self.maximumStarts && !inQueue.contains($0.key) }.count
+    }
 
     var isOn: Bool { bookmark != nil }
 
