@@ -531,17 +531,17 @@ struct ShelfMembersSheet: View {
     @State private var selected: Set<UUID> = []
     @State private var loaded = false
 
-    private var library: [Book] {
-        LibraryArrangement.arrange(app.store.allBooks(), sort: .title)
-    }
+    @State private var sorted = SortedLibrary()
 
     var body: some View {
+        let library = sorted.items(app.store.allBooks(), version: app.libraryVersion)
         NavigationStack {
             List {
-                ForEach(library) { book in
-                    let isOn = selected.contains(book.id)
+                ForEach(library) { item in
+                    let book = item.book
+                    let isOn = selected.contains(item.id)
                     Button {
-                        if isOn { selected.remove(book.id) } else { selected.insert(book.id) }
+                        if isOn { selected.remove(item.id) } else { selected.insert(item.id) }
                     } label: {
                         HStack(spacing: 12) {
                             ShelfBookRow(book: book)

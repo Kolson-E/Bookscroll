@@ -146,11 +146,18 @@ final class ReadingListStore {
         save(all)
     }
 
-    /// Reorders the books of one set, as `List.onMove` gives it.
-    func moveBooks(in setID: UUID, fromOffsets source: IndexSet, toOffset destination: Int) {
+    /// Reorders the books of one set, as `List.onMove` gives it. `shown`: the books the list
+    /// shows, which the offsets count; a book of the set that is not in the library is not
+    /// shown and keeps its place.
+    func moveBooks(in setID: UUID, shown: [UUID], fromOffsets source: IndexSet, toOffset destination: Int) {
+        var order = shown
+        order.move(fromOffsets: source, toOffset: destination)
+        let moving = Set(shown)
         save(sets.map { existing in
+            guard existing.id == setID else { return existing }
             var copy = existing
-            if existing.id == setID { copy.bookIDs.move(fromOffsets: source, toOffset: destination) }
+            var next = order.makeIterator()
+            copy.bookIDs = existing.bookIDs.map { moving.contains($0) ? next.next() ?? $0 : $0 }
             return copy
         })
     }

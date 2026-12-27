@@ -28,6 +28,15 @@ enum SegmentQuery {
         return ((try? context.fetch(descriptor)) ?? []).map(SegmentRecord.init)
     }
 
+    /// The segments with these keys (`Segment.indexKey`), in one read.
+    static func segments(at keys: [Int64], in context: ModelContext) -> [Int64: SegmentRecord] {
+        guard !keys.isEmpty else { return [:] }
+        countRead()
+        let descriptor = FetchDescriptor<Segment>(predicate: #Predicate { keys.contains($0.indexKey) })
+        let found = (try? context.fetch(descriptor)) ?? []
+        return Dictionary(found.map { ($0.indexKey, SegmentRecord($0)) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Segments before `index` (exclusive), oldest first.
     static func segments(book: FeedBook, style: PostStyle, before index: Int, limit: Int, in context: ModelContext) -> [SegmentRecord] {
         guard index > 0, limit > 0 else { return [] }

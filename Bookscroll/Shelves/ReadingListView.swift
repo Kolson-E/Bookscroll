@@ -35,8 +35,18 @@ struct ReadingListView: View {
     /// (It was read from every book again for every book of every set: with 200 books in the
     /// list, opening it stopped the app for seconds.)
     struct Overview {
+        /// A row of the list. The list makes its rows as they come on screen only when each
+        /// entry is one row, so books that are not in the library are left out here, not in
+        /// the row.
+        struct Row: Identifiable {
+            let id: UUID
+            let book: Book
+        }
+
         let books: [UUID: Book]
         let finished: Set<UUID>
+        /// The books of each set that are in the library.
+        let rows: [[Row]]
         let statuses: [ReadingSetStatus]
         /// "Reading now · 2 of 5 finished", for each set.
         let details: [String]
@@ -46,9 +56,10 @@ struct ReadingListView: View {
             let books = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let finished = Set(library.filter { $0.finishedAt != nil }.map(\.id))
             let statuses = ReadingListStore.statuses(of: sets, finished: finished, library: Set(books.keys))
+            let rows = sets.map { set in set.bookIDs.compactMap { id in books[id].map { Row(id: id, book: $0) } } }
             var details: [String] = []
-            for (set, status) in zip(sets, statuses) {
-                let count = set.bookIDs.filter { books[$0] != nil }.count
+            for (n, (set, status)) in zip(sets, statuses).enumerated() {
+                let count = rows[n].count
                 switch status {
                 case .done: details.append(String(localized: "Done \u{00B7} \(count) books"))
                 case .current:
@@ -60,6 +71,7 @@ struct ReadingListView: View {
             }
             self.books = books
             self.finished = finished
+            self.rows = rows
             self.statuses = statuses
             self.details = details
         }
@@ -93,13 +105,12 @@ struct ReadingListView: View {
                     .listRowBackground(Theme.secondaryBackground)
                 }
                 ForEach(Array(sets.enumerated()), id: \.element.id) { index, set in
+                    let rows = overview.rows.indices.contains(index) ? overview.rows[index] : []
                     Section {
-                        ForEach(set.bookIDs, id: \.self) { bookID in
-                            if let book = overview.books[bookID] {
-                                bookRow(book, in: set)
-                            }
+                        ForEach(rows) { row in
+                            ReadingListBookRow(book: row.book, setID: set.id, app: app)
                         }
-                        .onMove { app.readingList.moveBooks(in: set.id, fromOffsets: $0, toOffset: $1) }
+                        .onMove { app.readingList.moveBooks(in: set.id, shown: rows.map(\.id), fromOffsets: $0, toOffset: $1) }
                     } header: {
                         header(
                             set, index: index,
@@ -199,47 +210,6 @@ struct ReadingListView: View {
             }
         }
         .tint(Theme.accent)
-    }
-
-    private func bookRow(_ book: Book, in set: ReadingSet) -> some View {
-        ShelfBookRow(book: book)
-            .swipeActions(edge: .leading) {
-                if book.finishedAt == nil {
-                    Button { app.setFinished(true, bookID: book.id) } label: {
-                        Label("Finished", systemImage: "checkmark.circle")
-                    }
-                    .tint(.green)
-                } else {
-                    Button { app.setFinished(false, bookID: book.id) } label: {
-                        Label("Not Finished", systemImage: "arrow.uturn.backward.circle")
-                    }
-                    .tint(.orange)
-                }
-            }
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    app.readingList.remove(book.id, from: set.id)
-                } label: {
-                    Label("Take Out", systemImage: "minus.circle")
-                }
-            }
-            .contextMenu {
-                Button {
-                    app.setFinished(book.finishedAt == nil, bookID: book.id)
-                } label: {
-                    if book.finishedAt == nil {
-                        Label("Mark as Finished", systemImage: "checkmark.circle")
-                    } else {
-                        Label("Mark as Not Finished", systemImage: "arrow.uturn.backward.circle")
-                    }
-                }
-                Button(role: .destructive) {
-                    app.readingList.remove(book.id, from: set.id)
-                } label: {
-                    Label("Take Out of the Set", systemImage: "minus.circle")
-                }
-            }
-            .accessibilityIdentifier("readingList.book")
     }
 
     private func header(_ set: ReadingSet, index: Int, status: ReadingSetStatus, detail: String) -> some View {
@@ -385,5 +355,56 @@ struct ReadingListView: View {
         } else {
             app.readingList.addSet(bookIDs: ids)
         }
+    }
+}
+
+/// A book of a reading list set. A view of its own, so a row is made only when it comes on
+/// screen and does not hold a copy of the whole list.
+@MainActor
+private struct ReadingListBookRow: View {
+    let book: Book
+    let setID: UUID
+    let app: AppModel
+
+    var body: some View {
+        let _ = WorkCount.countReadingListRow()
+        ShelfBookRow(book: book)
+            .swipeActions(edge: .leading) {
+                if book.finishedAt == nil {
+                    Button { app.setFinished(true, bookID: book.id) } label: {
+                        Label("Finished", systemImage: "checkmark.circle")
+                    }
+                    .tint(.green)
+                } else {
+                    Button { app.setFinished(false, bookID: book.id) } label: {
+                        Label("Not Finished", systemImage: "arrow.uturn.backward.circle")
+                    }
+                    .tint(.orange)
+                }
+            }
+            .swipeActions(edge: .trailing) {
+                Button(role: .destructive) {
+                    app.readingList.remove(book.id, from: setID)
+                } label: {
+                    Label("Take Out", systemImage: "minus.circle")
+                }
+            }
+            .contextMenu {
+                Button {
+                    app.setFinished(book.finishedAt == nil, bookID: book.id)
+                } label: {
+                    if book.finishedAt == nil {
+                        Label("Mark as Finished", systemImage: "checkmark.circle")
+                    } else {
+                        Label("Mark as Not Finished", systemImage: "arrow.uturn.backward.circle")
+                    }
+                }
+                Button(role: .destructive) {
+                    app.readingList.remove(book.id, from: setID)
+                } label: {
+                    Label("Take Out of the Set", systemImage: "minus.circle")
+                }
+            }
+            .accessibilityIdentifier("readingList.book")
     }
 }

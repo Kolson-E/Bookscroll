@@ -196,3 +196,30 @@ enum LibraryArrangement {
         return ["jr", "sr", "ii", "iii", "iv", "phd", "md"].contains(bare)
     }
 }
+
+/// The library by title, for the sheets that choose books. It is sorted once and again only
+/// when a book was added, removed or renamed: a tick or a letter in the search field draws the
+/// sheet again, and sorting a large library each time made every tick slow.
+@MainActor
+final class SortedLibrary {
+    struct Item: Identifiable {
+        let id: UUID
+        let book: Book
+    }
+
+    private var items: [Item] = []
+    private var source: [ObjectIdentifier] = []
+    private var version: Int?
+
+    /// `version`: `AppModel.libraryVersion`, which changes when a book's details change.
+    func items(_ books: [Book], version: Int) -> [Item] {
+        let source = books.map { ObjectIdentifier($0) }
+        if version != self.version || source != self.source {
+            WorkCount.librarySorts += 1
+            items = LibraryArrangement.arrange(books, sort: .title).map { Item(id: $0.id, book: $0) }
+            self.source = source
+            self.version = version
+        }
+        return items
+    }
+}

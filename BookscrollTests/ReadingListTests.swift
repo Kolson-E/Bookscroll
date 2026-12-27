@@ -132,7 +132,7 @@ final class ReadingListTests: XCTestCase {
 
         store.moveSet(store.sets[1].id, by: -1)
         XCTAssertEqual(store.sets.map(\.bookIDs), [[c, d], [a, b]])
-        store.moveBooks(in: store.sets[0].id, fromOffsets: [1], toOffset: 0)
+        store.moveBooks(in: store.sets[0].id, shown: [c, d], fromOffsets: [1], toOffset: 0)
         XCTAssertEqual(store.sets[0].bookIDs, [d, c])
 
         if let first { store.rename(first, to: "  Now  ") }
@@ -148,6 +148,17 @@ final class ReadingListTests: XCTestCase {
         store.remove(a, from: store.sets[1].id)
         XCTAssertEqual(store.sets.count, 1, "A set with no books goes")
         XCTAssertNil(store.addSet(bookIDs: []))
+    }
+
+    /// A book that is not in the library has no row: the offsets count the rows.
+    func testMovingBooksSkipsBooksThatAreNotShown() {
+        let store = ReadingListStore(defaults: defaults)
+        let a = UUID(), missing = UUID(), b = UUID(), c = UUID()
+        store.addSet(bookIDs: [a, missing, b, c])
+        store.moveBooks(in: store.sets[0].id, shown: [a, b, c], fromOffsets: [2], toOffset: 1)
+        XCTAssertEqual(store.sets[0].bookIDs, [a, missing, c, b])
+        store.moveBooks(in: store.sets[0].id, shown: [a, c, b], fromOffsets: [0], toOffset: 3)
+        XCTAssertEqual(store.sets[0].bookIDs, [c, missing, b, a])
     }
 
     func testStatusesShowWhatIsDoneNowAndNext() {
@@ -229,6 +240,7 @@ final class ReadingListTests: XCTestCase {
         let seconds = Date().timeIntervalSince(start)
         print("SCALE: reading list of 500 books worked out in \(Int(seconds * 1000)) ms")
         XCTAssertLessThan(seconds, 0.5)
+        XCTAssertEqual(overview.rows.map(\.count), [10, 295, 200, 0], "A row for each book in the library")
         XCTAssertEqual(overview.statuses, [.done, .current, .upNext, .empty])
         XCTAssertEqual(overview.details, ["Done \u{00B7} 10 books", "Reading now \u{00B7} 5 of 295 finished", "Up next \u{00B7} 200 books", "No books in your library"])
     }

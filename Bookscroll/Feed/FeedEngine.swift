@@ -62,7 +62,9 @@ struct FeedPost: Identifiable, Equatable {
     let bookTitle: String
     let bookAuthor: String
     let bookTotalCharacters: Int
-    let segment: SegmentRecord
+    private(set) var segment: SegmentRecord
+    /// Set while the text is out of memory (`setTextAside`): where the text ends.
+    private var asideTextEnd: Int?
     /// Set on the first post of a chapter in One book mode.
     var chapterHeader: String?
     /// This post joins the previous post in a thread (One book mode).
@@ -136,6 +138,53 @@ struct FeedPost: Identifiable, Equatable {
         if showingPercent { parts.append("\(percent)%") }
         if partCount > 1 { parts.append("\(part)/\(partCount)") }
         return parts.joined(separator: " \u{00B7} ")
+    }
+}
+
+// MARK: Text out of memory
+
+extension FeedPost {
+    var hasText: Bool { asideTextEnd == nil }
+    /// `SegmentRecord.textEnd`, also while the text is out of memory.
+    var textEnd: Int { asideTextEnd ?? segment.textEnd }
+
+    /// The post without its text. Everything else stays, so its row, its place and its marks
+    /// are the same.
+    func withTextAside() -> FeedPost {
+        guard hasText else { return self }
+        var post = self
+        post.asideTextEnd = segment.textEnd
+        post.segment = segment.with(text: "")
+        return post
+    }
+
+    /// The post with its text again, from its whole segment.
+    func withText(from whole: SegmentRecord) -> FeedPost {
+        guard !hasText else { return self }
+        var text = whole.text
+        if partCount > 1 {
+            // As `PostPiece.pieces` cut it.
+            let all = whole.text as NSString
+            let start = min(max(0, segment.charStart - whole.charStart), all.length)
+            let end = part == partCount ? all.length : min(max(start, segment.charEnd - whole.charStart), all.length)
+            text = all.substring(with: NSRange(location: start, length: end - start)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var post = self
+        post.asideTextEnd = nil
+        post.segment = segment.with(text: text)
+        return post
+    }
+
+    /// The two posts look the same on screen: the same post, whether its text is in memory or
+    /// not. (A post's id and range name its text.)
+    func looksLike(_ other: FeedPost) -> Bool {
+        hasText == other.hasText ? self == other : withTextAside() == other.withTextAside()
+    }
+}
+
+private extension SegmentRecord {
+    func with(text: String) -> SegmentRecord {
+        SegmentRecord(bookID: bookID, style: style, index: index, charStart: charStart, charEnd: charEnd, chapter: chapter, text: text)
     }
 }
 
@@ -399,6 +448,42 @@ final class FeedEngine {
         posts = added + posts
         rebuildPostIndex()
         return added.count
+    }
+
+    // MARK: Long sessions
+
+    /// Takes the text of the posts more than `kept` above the post `id` out of memory, when
+    /// more than `limit` posts above it have their text. Only posts that count as shown. The
+    /// posts stay on the list: a list that lost rows above the screen moved the posts on the
+    /// screen. Returns the ids of the posts.
+    @discardableResult
+    func setTextAside(above id: String, keeping kept: Int, limit: Int) -> [String] {
+        guard let top = positionByID[id], let first = posts.firstIndex(where: \.hasText), top - first > limit else { return [] }
+        var ids: [String] = []
+        for n in first..<max(first, min(top, shownPrefix) - max(0, kept)) where posts[n].hasText {
+            posts[n] = posts[n].withTextAside()
+            ids.append(posts[n].id)
+        }
+        return ids
+    }
+
+    /// The post with its text: read again (from the prefetcher's memory) when it was set aside.
+    func whole(_ post: FeedPost) -> FeedPost {
+        guard !post.hasText, let place = place(of: post), let segment = source.segments(at: [place])[place.key] else { return post }
+        return post.withText(from: segment)
+    }
+
+    /// The segments of the posts without text in `range` of the list, so they can be read ahead.
+    func placesWithoutText(in range: Range<Int>) -> [SegmentPlace] {
+        var seen = Set<Int64>()
+        return posts[range.clamped(to: posts.indices)].compactMap { post in
+            guard !post.hasText, let place = place(of: post), seen.insert(place.key).inserted else { return nil }
+            return place
+        }
+    }
+
+    private func place(of post: FeedPost) -> SegmentPlace? {
+        books[post.bookID].map { SegmentPlace(book: $0, style: post.segment.style, index: post.segment.index) }
     }
 
     /// Every segment from `start` up to (not with) `end`. A source may answer in parts (the

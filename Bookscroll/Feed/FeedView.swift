@@ -448,6 +448,13 @@ private struct FeedRow: View, Equatable {
         let feedWeight: Double
         let showsResumeLine: Bool
         let upward: Bool
+
+        /// A post whose text left memory looks the same: a row that is built stays as it is.
+        nonisolated static func == (a: Content, b: Content) -> Bool {
+            a.post.looksLike(b.post) && a.bookmarkColor == b.bookmarkColor && a.highlights == b.highlights
+                && a.bookmarkHighlights == b.bookmarkHighlights && a.feedWeight == b.feedWeight
+                && a.showsResumeLine == b.showsResumeLine && a.upward == b.upward
+        }
     }
 
     let content: Content
@@ -457,7 +464,7 @@ private struct FeedRow: View, Equatable {
 
     var body: some View {
         let feed = app.feed
-        let post = content.post
+        let post = feed.whole(content.post)
         PostRow(
             post: post,
             bookmarkColor: content.bookmarkColor,
