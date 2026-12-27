@@ -14,9 +14,12 @@ enum LibraryCompactor {
     static let pendingKey = "libraryCompactionPending"
 
     /// Before the library opens: the one-time switch to incremental vacuum, when a deletion
-    /// asked for it. Safe to call on every launch; it does nothing otherwise.
+    /// asked for it. Safe to call on every launch; it does nothing otherwise. It tries once: a
+    /// rewrite that fails, or that iOS stops because the launch takes too long, does not hold up
+    /// each launch after it. The next deletion asks again.
     static func compactBeforeOpening(storeURL: URL, defaults: UserDefaults = .standard) {
         guard defaults.bool(forKey: pendingKey), FileManager.default.fileExists(atPath: storeURL.path) else { return }
+        defaults.set(false, forKey: pendingKey)
         guard let db = open(storeURL) else { return }
         defer { sqlite3_close(db) }
         if integer(db, "PRAGMA auto_vacuum") != 2 {
@@ -27,7 +30,6 @@ enum LibraryCompactor {
             _ = execute(db, "PRAGMA incremental_vacuum")
         }
         _ = execute(db, "PRAGMA wal_checkpoint(TRUNCATE)")
-        defaults.set(false, forKey: pendingKey)
     }
 
     /// After a deletion, with the library open: returns the freed pages now when the file

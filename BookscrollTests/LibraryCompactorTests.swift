@@ -77,6 +77,17 @@ final class LibraryCompactorTests: XCTestCase {
         XCTAssertEqual(try texts(of: kept, in: container), keptTexts)
     }
 
+    /// A library file that cannot be rewritten is tried once, not at every launch.
+    func testAFailedCompactionIsNotRepeated() throws {
+        let url = folder.appendingPathComponent("Damaged.store")
+        let bytes = Data(repeating: 0x5A, count: 20_000)
+        try bytes.write(to: url)
+        defaults.set(true, forKey: LibraryCompactor.pendingKey)
+        LibraryCompactor.compactBeforeOpening(storeURL: url, defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: LibraryCompactor.pendingKey))
+        XCTAssertEqual(try Data(contentsOf: url), bytes, "The file is as it was")
+    }
+
     func testNothingHappensWithoutADeletion() {
         let url = folder.appendingPathComponent("Missing.store")
         LibraryCompactor.compactBeforeOpening(storeURL: url, defaults: defaults)
