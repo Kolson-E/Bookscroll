@@ -1071,6 +1071,7 @@ final class AppModel {
         let shelfList = shelves.shelves
         let readingSets = readingList.sets.map { (name: readingList.displayName(of: $0), bookIDs: $0.bookIDs) }
         let plans = readingPlans.plans.map { (name: $0.name, bookIDs: $0.bookIDs) }
+        let days = stats.days
         let container = self.container
         let folder = CoverCache.shared.folder
         return try await Task.detached(priority: .userInitiated) {
@@ -1091,7 +1092,7 @@ final class AppModel {
             let planBackups = plans.map { plan in
                 LibraryBackup.ShelfBackup(name: plan.name, books: plan.bookIDs.compactMap { indexByID[$0] })
             }
-            return try LibraryBackup(createdAt: now, books: states, shelves: shelves, readingList: sets, readingPlans: planBackups).encoded()
+            return try LibraryBackup(createdAt: now, books: states, shelves: shelves, readingList: sets, readingPlans: planBackups, stats: days).encoded()
         }.value
     }
 
@@ -1182,6 +1183,7 @@ final class AppModel {
                 readingPlans.add(name: plan.name, bookIDs: ids)
             }
         }
+        if let days = backup.stats { stats.restore(days) }
         libraryDidChange()
         feed.reloadFromLibrary()
         let missing = zip(backup.books, matches).filter { $0.1 == nil }.map(\.0.title)

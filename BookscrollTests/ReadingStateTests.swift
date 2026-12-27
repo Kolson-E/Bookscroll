@@ -260,6 +260,8 @@ final class ReadingStateTests: XCTestCase {
         XCTAssertEqual(backup.books.first?.marks.count, 1)
         XCTAssertEqual(backup.shelves, [LibraryBackup.ShelfBackup(name: "Favourites", books: [0])])
 
+        XCTAssertEqual(backup.stats, app.stats.days)
+
         // Lose the state, then restore it.
         app.store.setPosition(bookID: id, offset: 0)
         app.setFinished(false, bookID: id)

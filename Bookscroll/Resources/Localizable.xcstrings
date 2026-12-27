@@ -23,6 +23,7 @@
         }
       }
     },
+    "The backup holds each book’s place, finish date, Mix settings, title, author, avatar photo, bookmarks (with their colours) and highlights, your shelves, reading list and reading plans, and your reading stats. It does not hold the books themselves, book covers and pictures, or your settings." : {},
     "The Mix settings and details of each book in the backup replace the ones in your library, and so do its place and finish date, unless you read the book after the backup was made." : {},
     "— %@" : {},
     "“" : {},
@@ -542,7 +543,6 @@
     "Tells you how long you read today and your streak." : {},
     "Text" : {},
     "That book is not in your library." : {},
-    "The backup holds each book’s place, finish date, Mix settings, title, author, avatar photo, bookmarks (with their colours) and highlights, your shelves and your reading list. It does not hold the books themselves or your settings." : {},
     "The book goes on the new shelf." : {},
     "The books stay in your library." : {},
     "The feed mixes the books of a set. The next set starts when every book in this set is finished. A book is in one set only: choosing it here moves it from its old set." : {},

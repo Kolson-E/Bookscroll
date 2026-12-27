@@ -36,6 +36,33 @@ final class ReadingStatsTests: XCTestCase {
         XCTAssertEqual(makeStats(fileURL: file).days.count, 1, "New reading is saved as usual")
     }
 
+    /// A backup brings back minutes, streak and speed. A day in both keeps the longer reading, a
+    /// second restore changes nothing, and damaged days are left out.
+    func testRestoreMergesDays() throws {
+        let old = makeStats()
+        for day in [-2, -1, 0] {
+            for step in 0..<6 { old.record(characters: 900, at: date(days: day, seconds: Double(step) * 60)) }
+        }
+        let saved = try JSONDecoder().decode([ReadingStats.Day].self, from: JSONEncoder().encode(old.days))
+
+        let new = makeStats()
+        for step in 0..<3 { new.record(characters: 900, at: date(seconds: Double(step) * 60)) }
+        for step in 0..<3 { new.record(characters: 900, at: date(days: 1, seconds: Double(step) * 60)) }
+        new.restore(saved)
+        XCTAssertEqual(new.days.map(\.day), ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"])
+        XCTAssertEqual(new.days.map(\.seconds), [300, 300, 300, 120])
+        XCTAssertEqual(new.streak(until: date(days: 1)), 4)
+        let days = new.days
+        new.restore(saved)
+        XCTAssertEqual(new.days, days)
+        new.restore([
+            .init(day: "2026-11-01", seconds: -5, characters: 10),
+            .init(day: "2026-11-01", seconds: 5, characters: .max),
+            .init(day: "yesterday", seconds: 5, characters: 10),
+        ])
+        XCTAssertEqual(new.days, days)
+    }
+
     func testTimeCountsOnlyBetweenStepsWithShortGaps() {
         let stats = makeStats()
         stats.record(characters: 600, at: date())

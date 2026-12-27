@@ -146,6 +146,29 @@ final class ReadingStats {
         try? data.write(to: fileURL, options: .atomic)
     }
 
+    /// Puts back the days of a backup. A day that is here too keeps the record with more
+    /// reading, so a second restore adds nothing. Days that make no sense (a damaged file) are
+    /// left out.
+    func restore(_ saved: [Day]) {
+        for day in saved where Self.isPossible(day) {
+            if let index = days.firstIndex(where: { $0.day == day.day }) {
+                if (day.seconds, day.characters) > (days[index].seconds, days[index].characters) { days[index] = day }
+            } else {
+                days.append(day)
+            }
+        }
+        days.sort { $0.day < $1.day }
+        save()
+    }
+
+    private static func isPossible(_ day: Day) -> Bool {
+        let counts = 0...100_000_000
+        let seconds = 0.0...90_000.0 // A day with the clock change has 25 hours.
+        return day.day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+            && seconds.contains(day.seconds) && seconds.contains(day.speedSeconds)
+            && [day.characters, day.timedCharacters, day.speedCharacters, day.skimmedCharacters].allSatisfy(counts.contains)
+    }
+
     // MARK: Questions
 
     var totalSeconds: Double { days.reduce(0) { $0 + $1.seconds } }
