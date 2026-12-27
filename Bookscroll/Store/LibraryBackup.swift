@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 /// A backup of what the reader has done in Bookscroll: for every book its place, finish date,
 /// Mix settings, details, avatar photo and marks, the shelves, the reading list, the reading
-/// plans and the reading stats. The books' text is not in it: after a reinstall or on a new device, import the books again, then restore.
+/// plans and the reading stats. The books' text is not in it: after a reinstall or on a new
+/// device, import the books again, then restore.
 struct LibraryBackup: Codable, Equatable, Sendable {
     struct ShelfBackup: Codable, Equatable, Sendable {
         var name: String

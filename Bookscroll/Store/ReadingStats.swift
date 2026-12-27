@@ -166,7 +166,7 @@ final class ReadingStats {
         let seconds = 0.0...90_000.0 // A day with the clock change has 25 hours.
         return day.day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
             && seconds.contains(day.seconds) && seconds.contains(day.speedSeconds)
-            && [day.characters, day.timedCharacters, day.speedCharacters, day.skimmedCharacters].allSatisfy(counts.contains)
+            && [day.characters, day.timedCharacters, day.speedCharacters, day.skimmedCharacters].allSatisfy { counts.contains($0) }
     }
 
     // MARK: Questions
