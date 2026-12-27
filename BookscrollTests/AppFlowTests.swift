@@ -303,6 +303,39 @@ final class AppFlowTests: XCTestCase {
         try await waitForEarlier()
     }
 
+    /// The last posts of a book cannot scroll to the top of the screen. The book is finished when
+    /// the feed stands still at its end and the last post was there long enough to read.
+    func testReadingTheLastScreenFinishesTheBook() async throws {
+        let (app, ids) = try makeApp(books: [("Alpha", 6)])
+        var clock: TimeInterval = 100
+        app.feed.now = { clock }
+        app.feed.configure(style: .paragraph, mode: .single(ids[0]))
+        app.feed.loadMore()
+        XCTAssertTrue(app.feed.isAtEnd)
+        let last = try XCTUnwrap(app.feed.posts.last)
+        for post in app.feed.posts { app.feed.postVisibility(post.id, isVisible: true) }
+        app.feed.feedScrolled(to: 10)
+        app.feed.feedScrolled(to: 0)
+
+        clock += 1
+        XCTAssertFalse(app.feed.finishAtEnd(), "The feed moved a moment ago")
+        app.selectedTab = .library
+        clock += 600
+        app.selectedTab = .feed
+        XCTAssertFalse(app.feed.finishAtEnd(), "Time in another tab does not count")
+        clock += 60
+        app.feed.endVisibility(true)
+        for _ in 0..<100 where app.store.book(id: ids[0])?.positionOffset != last.segment.charStart {
+            try await Task.sleep(for: .milliseconds(50))
+            clock += 0.05
+        }
+        app.feed.settleNow()
+        let book = try XCTUnwrap(app.store.book(id: ids[0]))
+        XCTAssertEqual(book.positionOffset, last.segment.charStart)
+        XCTAssertNotNil(book.finishedAt)
+        XCTAssertEqual(app.feed.posts.last?.id, last.id, "The feed stays where it is")
+    }
+
     /// Quick flicks at the first post keep the feed bouncing: the posts before it load anyway.
     func testEarlierPostsLoadWhileTheFeedBouncesAtItsStart() async throws {
         let (app, ids) = try makeApp(books: [("Alpha", 400)])

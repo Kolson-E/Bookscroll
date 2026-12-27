@@ -401,6 +401,16 @@ private struct FeedTimeline: View {
                     .flippedVertically(upward)
                     .id("feed-footer")
                     .onAppear { feed.loadMore() }
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onChange(of: ReadingExposure.isVisible(proxy), initial: true) { _, isVisible in
+                                    feed.endVisibility(isVisible)
+                                }
+                        }
+                        .accessibilityHidden(true)
+                    }
+                    .onDisappear { feed.endVisibility(false) }
             }
             .scrollTargetLayout()
             .background(alignment: .top) {

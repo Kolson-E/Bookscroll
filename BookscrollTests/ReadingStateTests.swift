@@ -193,6 +193,19 @@ final class ReadingStateTests: XCTestCase {
         XCTAssertEqual(app.shelves.shelf(id: shelfID)?.bookIDs, [prompt.newID])
     }
 
+    /// One book mode shows the book that is replaced: it goes on with the new one.
+    func testOneBookModeStaysOnAReplacedBook() async throws {
+        let container = try Fixtures.makeContainer()
+        let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        app.feed.configure(style: .paragraph, mode: .single(oldID))
+        await replace(oldID, with: try write(otherBook, name: "Whales.txt"), in: app)
+        let prompt = try XCTUnwrap(app.replacementPrompts.first)
+        await app.answerReplacement(prompt, replace: true)?.value
+        XCTAssertEqual(app.feed.mode, .single(prompt.newID))
+        XCTAssertEqual(Set(app.feed.posts.map(\.bookID)), [prompt.newID])
+    }
+
     func testClosingTheAppBeforeTheAnswerKeepsTheOldBook() async throws {
         let container = try Fixtures.makeContainer()
         let oldID = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)

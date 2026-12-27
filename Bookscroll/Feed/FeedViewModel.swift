@@ -278,6 +278,15 @@ final class FeedViewModel {
         if mode == .mix, let post = engine.index(ofPost: id).map({ engine.posts[$0] }) {
             pendingTopBook = post.bookID
         }
+        markShown(through: id)
+        if let index = engine.index(ofPost: id), index >= engine.posts.count - 12 {
+            loadMore()
+        }
+    }
+
+    /// The post with `id` and all posts above it count as shown: their books' places move.
+    private func markShown(through id: String) {
+        guard let engine else { return }
         let updates = engine.markShown(through: id)
         var read: [UUID: Int] = [:]
         var readCharacters = 0
@@ -293,9 +302,57 @@ final class FeedViewModel {
         let completed = engine.takeCompletedBooks()
         pendingFinished += completed
         if pendingTopBook != nil || !updates.isEmpty || !completed.isEmpty { scheduleSettle() }
-        if let index = engine.index(ofPost: id), index >= engine.posts.count - 12 {
-            loadMore()
+    }
+
+    // MARK: End of the feed
+
+    /// The line after the last post is on screen. A post counts as shown when it is the top
+    /// one, and the last posts can never scroll to the top: without this, a book read to its
+    /// last word stays below 100% and is not finished.
+    @ObservationIgnored private var endTask: Task<Void, Never>?
+    @ObservationIgnored private var isEndVisible = false
+    @ObservationIgnored private var isCovered = false
+
+    /// The line after the last post came on screen or went off it.
+    func endVisibility(_ isVisible: Bool) {
+        guard isVisible != isEndVisible else { return }
+        isEndVisible = isVisible
+        watchEnd()
+    }
+
+    /// Another tab, or another app, covers the feed, or the feed is back. Nothing in a covered
+    /// feed is being read.
+    func setCovered(_ covered: Bool) {
+        guard covered != isCovered else { return }
+        isCovered = covered
+        exposure.setCovered(covered, at: now())
+        watchEnd()
+    }
+
+    private func watchEnd() {
+        endTask?.cancel()
+        endTask = nil
+        guard isEndVisible, !isCovered else { return }
+        endTask = Task { @MainActor [weak self] in
+            // Two minutes is time enough for the longest last post.
+            for _ in 0..<240 {
+                try? await Task.sleep(for: .seconds(Self.endCheckInterval))
+                guard !Task.isCancelled, let self else { return }
+                if self.finishAtEnd() { return }
+            }
         }
+    }
+
+    static let endCheckInterval: TimeInterval = 0.5
+
+    /// Counts every post as shown once the feed stands still at its end and the last post was
+    /// on screen long enough to read. Returns true when it did.
+    @discardableResult
+    func finishAtEnd() -> Bool {
+        guard isAtEnd, let last = posts.last, now() - lastMotion >= Self.settleDelay,
+              exposure.wasRead(last.id, characters: last.segment.charEnd - last.segment.charStart, at: now()) else { return false }
+        markShown(through: last.id)
+        return true
     }
 
     // MARK: Reading or skimming
@@ -503,6 +560,14 @@ final class FeedViewModel {
         sync()
         scrolledID = posts.first?.id
         startEarlier()
+    }
+
+    /// Replace File: the book `new` took the place of `old`. One book mode goes on with it, at
+    /// its place. (Without this the feed goes to Mix when `old` is deleted.)
+    func bookWasReplaced(_ old: UUID, by new: UUID) {
+        guard case .single(old) = mode else { return }
+        mode = .single(new)
+        rebuild()
     }
 
     /// Starts the feed again from the places stored in the library (after a restore).

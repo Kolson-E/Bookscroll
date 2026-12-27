@@ -31,6 +31,13 @@ final class ReadingExposure {
     private var lastMove: TimeInterval = -.infinity
     private var lastOffset: CGFloat?
     private var lastOffsetTime: TimeInterval?
+    private var isCovered = false
+
+    /// Another tab, or another app, covers the feed: the time does not count until it is back.
+    func setCovered(_ covered: Bool, at time: TimeInterval) {
+        advance(to: time)
+        isCovered = covered
+    }
 
     /// A post came on screen or went off it.
     func setVisible(_ id: String, _ isVisible: Bool, at time: TimeInterval) {
@@ -80,7 +87,7 @@ final class ReadingExposure {
 
     private func advance(to time: TimeInterval) {
         defer { lastTime = max(lastTime ?? time, time) }
-        guard let lastTime, time > lastTime, !visible.isEmpty else { return }
+        guard !isCovered, let lastTime, time > lastTime, !visible.isEmpty else { return }
         // Fast movement: only the time after it stopped counts.
         let start = speed <= Self.readableScrollSpeed ? lastTime : max(lastTime, lastMove + Self.stillAfter)
         let still = time - start

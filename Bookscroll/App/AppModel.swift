@@ -217,7 +217,10 @@ final class AppModel {
 
     var selectedTab: Tab = .feed {
         // What the last swipe changed is shown in the other tabs at once.
-        didSet { if oldValue == .feed && selectedTab != .feed { feed.settleAndSaveLater() } }
+        didSet {
+            feed.setCovered(selectedTab != .feed)
+            if oldValue == .feed && selectedTab != .feed { feed.settleAndSaveLater() }
+        }
     }
     /// Shows the Files picker. The Library toolbar and both empty states set it.
     var isImporterPresented = false
@@ -694,6 +697,7 @@ final class AppModel {
         if chosen.contains(old) {
             defaults.set(FeedModeChoice.storage(chosen.map { $0 == old ? new : $0 }), forKey: FeedModeChoice.chosenBooksKey)
         }
+        feed.bookWasReplaced(old, by: new)
         return deleteBook(id: old)
     }
 
@@ -828,6 +832,7 @@ final class AppModel {
 
     /// The app is in front again.
     func sceneDidBecomeActive() {
+        feed.setCovered(selectedTab != .feed)
         folderSync.syncInBackground()
         readingActivity.endAll()
     }
@@ -835,6 +840,7 @@ final class AppModel {
     /// The app left the front: save and stop counting time. In the background, also show the
     /// Live Activity as paused and bring the widgets and Spotlight up to date.
     func sceneDidLeaveForeground(toBackground: Bool) {
+        feed.setCovered(true)
         feed.settleNow()
         store.save()
         stats.pause()
