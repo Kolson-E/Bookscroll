@@ -338,4 +338,26 @@ final class EPUBTests: XCTestCase {
             XCTAssertFalse(error.localizedDescription.isEmpty)
         }
     }
+
+    /// A file that unpacks to more than the limit stops the import with an error, before it
+    /// fills the memory.
+    func testUnpackingStopsAtTheLimits() throws {
+        let url = folder.appendingPathComponent("large.epub")
+        let page = Data(repeating: 0x41, count: 40_000)
+        try ZipWriter.write(entries: [("a.xhtml", page), ("b.xhtml", page), ("picture.png", page)], to: url)
+
+        let small = try EPUBArchive(url: url, limit: UnpackLimit(file: 30_000, total: 1_000_000))
+        XCTAssertThrowsError(try small.data(at: "a.xhtml")) { error in
+            XCTAssertTrue(error.localizedDescription.contains("too large"), "\(error)")
+        }
+
+        let archive = try EPUBArchive(url: url, limit: UnpackLimit(file: 50_000, total: 70_000))
+        XCTAssertEqual(try archive.data(at: "picture.png"), page)
+        XCTAssertEqual(try archive.text(at: "a.xhtml")?.count, page.count)
+        XCTAssertThrowsError(try archive.text(at: "b.xhtml"), "Both pages together are over the limit")
+        XCTAssertEqual(try archive.data(at: "picture.png"), page, "A picture is not kept, so it does not count")
+
+        XCTAssertNil(try ZipDocument(url: url, kind: "Word", limit: UnpackLimit(file: 30_000)).data("a.xhtml"))
+        XCTAssertEqual(try ZipDocument(url: url, kind: "Word").data("a.xhtml"), page)
+    }
 }

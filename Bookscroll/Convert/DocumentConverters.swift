@@ -6,8 +6,10 @@ import ZIPFoundation
 struct ZipDocument {
     private let archive: Archive
     private var entries: [String: Entry] = [:]
+    private let limit: UnpackLimit
 
-    init(url: URL, kind: String) throws {
+    init(url: URL, kind: String, limit: UnpackLimit = UnpackLimit()) throws {
+        self.limit = limit
         do {
             archive = try Archive(url: url, accessMode: .read, pathEncoding: nil)
         } catch {
@@ -24,13 +26,10 @@ struct ZipDocument {
 
     func data(_ path: String) -> Data? {
         guard let entry = entries[path.precomposedStringWithCanonicalMapping.lowercased()] else { return nil }
-        var data = Data()
-        do {
-            _ = try archive.extract(entry, skipCRC32: false) { data.append($0) }
-        } catch {
-            return nil
+        // The converter keeps every picture until the EPUB is written.
+        return try? limit.read(isKept: true) { consumer in
+            _ = try archive.extract(entry, skipCRC32: false) { chunk in try consumer(chunk) }
         }
-        return data
     }
 }
 

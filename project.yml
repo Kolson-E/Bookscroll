@@ -26,7 +26,7 @@ settings:
 packages:
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
-    from: "0.9.19"
+    exactVersion: "0.9.21"
 
 targets:
   Bookscroll:

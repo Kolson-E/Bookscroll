@@ -6,8 +6,10 @@ final class EPUBArchive {
     private let archive: Archive
     private var entries: [String: Entry] = [:]
     private var lowercasedEntries: [String: Entry] = [:]
+    private let limit: UnpackLimit
 
-    init(url: URL) throws {
+    init(url: URL, limit: UnpackLimit = UnpackLimit()) throws {
+        self.limit = limit
         do {
             archive = try Archive(url: url, accessMode: .read, pathEncoding: nil)
         } catch {
@@ -36,21 +38,22 @@ final class EPUBArchive {
 
     func contains(_ path: String) -> Bool { entry(for: path) != nil }
 
-    func data(at path: String) throws -> Data? {
+    /// `isText`: a page or a list, whose text stays in memory while the book is read.
+    func data(at path: String, isText: Bool = false) throws -> Data? {
         guard let entry = entry(for: path) else { return nil }
-        var data = Data()
         do {
-            _ = try archive.extract(entry, skipCRC32: false) { chunk in
-                data.append(chunk)
+            return try limit.read(isKept: isText) { consumer in
+                _ = try archive.extract(entry, skipCRC32: false) { chunk in try consumer(chunk) }
             }
+        } catch is UnpackLimit.TooLarge {
+            throw BookImportError.unreadable("A file inside the EPUB is too large (\(path)).")
         } catch {
             throw BookImportError.unreadable("A file inside the EPUB is damaged (\(path)).")
         }
-        return data
     }
 
     func text(at path: String) throws -> String? {
-        guard let data = try data(at: path) else { return nil }
+        guard let data = try data(at: path, isText: true) else { return nil }
         return EPUBArchive.decodeText(data)
     }
 
