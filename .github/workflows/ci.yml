@@ -9,6 +9,11 @@ on:
         description: "Run only these tests (space-separated, for example BookscrollUITests/BookscrollUITests/testName). Empty: all tests."
         required: false
         default: ""
+      optimized:
+        description: "Compile the tested app as a release does (for measuring times)."
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -83,10 +88,12 @@ jobs:
           # xcodebuild passes TEST_RUNNER_* to the UI test runner without the prefix.
           TEST_RUNNER_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
           ONLY: ${{ inputs.only }}
+          OPTIMIZED: ${{ inputs.optimized }}
         run: |
           set -o pipefail
           FILTER=()
           for test in $ONLY; do FILTER+=("-only-testing:$test"); done
+          if [ "$OPTIMIZED" = "true" ]; then FILTER+=(SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule); fi
           xcodebuild test \
             -project Bookscroll.xcodeproj \
             -scheme Bookscroll \
