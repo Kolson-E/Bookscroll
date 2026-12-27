@@ -292,6 +292,55 @@ final class ReadingStateTests: XCTestCase {
         XCTAssertEqual(app.shelves.shelves.first?.bookIDs, [id])
     }
 
+    /// The app says "Import them, then restore again": the second restore keeps what was read in
+    /// between.
+    func testASecondRestoreKeepsAPlaceReadAfterTheBackup() async throws {
+        let container = try Fixtures.makeContainer()
+        let id = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        app.store.setPosition(bookID: id, offset: 23)
+        let book = try XCTUnwrap(app.store.book(id: id))
+        book.lastReadAt = Date(timeIntervalSinceNow: -3600)
+        app.store.save()
+        let data = try await app.makeBackup()
+        let backup = try LibraryBackup.decode(data)
+
+        // Not read since: the backup's place.
+        _ = try await app.restore(backup)
+        XCTAssertEqual(book.positionOffset, 23)
+        // Read on, then restored again.
+        app.store.setPosition(bookID: id, offset: 60)
+        app.setFinished(true, bookID: id)
+        _ = try await app.restore(backup)
+        XCTAssertEqual(book.positionOffset, 60)
+        XCTAssertNotNil(book.finishedAt)
+    }
+
+    /// Another book of the same format and length does not get the state of a book that is gone.
+    func testABackupIsNotPutOnAnotherBookOfTheSameLength() async throws {
+        let container = try Fixtures.makeContainer()
+        let id = try BookImporter.importBook(at: try write(versionOne, name: "Short.txt"), into: container)
+        let app = AppModel(container: container)
+        app.store.setPosition(bookID: id, offset: 23)
+        app.store.save()
+        let data = try await app.makeBackup()
+        var backup = try LibraryBackup.decode(data)
+        app.store.setPosition(bookID: id, offset: 0)
+
+        backup.books[0].title = "Another Book"
+        backup.books[0].position.text = "These words are in another book."
+        var summary = try await app.restore(backup)
+        XCTAssertEqual(summary.missing, ["Another Book"])
+        XCTAssertEqual(app.store.book(id: id)?.positionOffset, 0)
+
+        // The same words under another title: the reader edited the title.
+        backup = try LibraryBackup.decode(data)
+        backup.books[0].title = "Edited"
+        summary = try await app.restore(backup)
+        XCTAssertEqual(summary.restored, 1)
+        XCTAssertEqual(app.store.book(id: id)?.positionOffset, 23)
+    }
+
     /// Any number in a damaged backup file gives a place inside the book.
     func testDamagedNumbersInABackupAreSafe() {
         let text = String(repeating: "Some words here. ", count: 20) as NSString

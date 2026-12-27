@@ -32,11 +32,7 @@ enum TextAnchoring {
     static func locate(_ anchor: TextAnchor, in text: NSString) -> Int {
         guard text.length > 0 else { return 0 }
         let anchorText = anchor.text as NSString
-        // The numbers can come from a damaged backup file: any value must be safe.
-        if anchorText.length > 0, anchor.offset >= 0, anchor.offset <= text.length - anchorText.length,
-           text.substring(with: NSRange(location: anchor.offset, length: anchorText.length)) == anchor.text {
-            return anchor.offset
-        }
+        if isExact(anchor, in: text) { return anchor.offset }
         let fraction = anchor.total > 0 ? min(max(Double(anchor.offset) / Double(anchor.total), 0), 1) : 0
         let expected = Int((fraction * Double(text.length)).rounded())
         for probe in [anchor.text, anchorText.length > 16 ? anchorText.substring(to: 16) : nil] {
@@ -45,6 +41,14 @@ enum TextAnchoring {
             return found
         }
         return min(max(0, expected), text.length)
+    }
+
+    /// True when the anchor's words are in `text` at its offset.
+    static func isExact(_ anchor: TextAnchor, in text: NSString) -> Bool {
+        let length = (anchor.text as NSString).length
+        // The numbers can come from a damaged backup file: any value must be safe.
+        guard length > 0, anchor.offset >= 0, anchor.offset <= text.length - length else { return false }
+        return text.substring(with: NSRange(location: anchor.offset, length: length)) == anchor.text
     }
 
     private static func nearestOccurrence(of needle: String, in text: NSString, to expected: Int) -> Int? {
@@ -184,6 +188,25 @@ enum ReadingStateIO {
         let rawValue: Int
         /// Also the title, author and date added (a replaced file keeps the book's details).
         static let details = ApplyOptions(rawValue: 1)
+        /// A place the reader reached after the state was saved stays, with the finish date.
+        static let keepsNewerPlace = ApplyOptions(rawValue: 2)
+    }
+
+    /// True when `book` was read after `state` was saved, so its place is the one to keep. A
+    /// book at its first word and not finished has no place to lose.
+    static func hasNewerPlace(_ book: Book, than state: BookState) -> Bool {
+        guard book.positionOffset > 0 || book.finishedAt != nil, let read = book.lastReadAt else { return false }
+        // A backup file keeps whole seconds.
+        return read.timeIntervalSince(state.lastReadAt ?? .distantPast) >= 1
+    }
+
+    /// True when the words of the state's places are in `text` at the same places. Book and
+    /// backup have the same length but not the same title: this tells a renamed book from
+    /// another one.
+    static func isSameText(_ state: BookState, _ text: NSString) -> Bool {
+        ([state.position] + state.marks.map(\.start)).allSatisfy { anchor in
+            anchor.text.isEmpty || TextAnchoring.isExact(anchor, in: text)
+        }
     }
 
     /// A state placed on one book's text: offsets in that text.
@@ -227,9 +250,11 @@ enum ReadingStateIO {
         photoFolder: URL = CoverStore.directory
     ) throws {
         let bookID = book.id
-        book.positionOffset = resolved.position
-        book.finishedAt = state.finishedAt
-        book.lastReadAt = state.lastReadAt
+        if !options.contains(.keepsNewerPlace) || !hasNewerPlace(book, than: state) {
+            book.positionOffset = resolved.position
+            book.finishedAt = state.finishedAt
+            book.lastReadAt = state.lastReadAt
+        }
         book.hiddenFromMix = state.hiddenFromMix
         book.snoozedUntil = state.snoozedUntil
         book.feedWeight = state.feedWeight

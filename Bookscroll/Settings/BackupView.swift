@@ -70,7 +70,7 @@ struct BackupView: View {
             Button("Restore") { restore(url) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("The place, finish date, Mix settings and details of each book in the backup replace the ones in your library.")
+            Text("The Mix settings and details of each book in the backup replace the ones in your library, and so do its place and finish date, unless you read the book after the backup was made.")
         }
         .alert(resultTitle, isPresented: showsResult) {
             Button("OK", role: .cancel) {}

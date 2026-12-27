@@ -23,7 +23,7 @@
         }
       }
     },
-    "The text of this book is missing. Import the same file again to get it back." : {},
+    "The Mix settings and details of each book in the backup replace the ones in your library, and so do its place and finish date, unless you read the book after the backup was made." : {},
     "— %@" : {},
     "“" : {},
     "%@" : {},
@@ -546,8 +546,8 @@
     "The book goes on the new shelf." : {},
     "The books stay in your library." : {},
     "The feed mixes the books of a set. The next set starts when every book in this set is finished. A book is in one set only: choosing it here moves it from its old set." : {},
-    "The place, finish date, Mix settings and details of each book in the backup replace the ones in your library." : {},
     "The shelf keeps these books, and the feed shows it." : {},
+    "The text of this book is missing. Import the same file again to get it back." : {},
     "The text of “%@” is different from this book. If you replace it, the old text is deleted, and your place, bookmarks and highlights can move to other words." : {},
     "Theme" : {},
     "This book has no chapter labels." : {},

@@ -1110,35 +1110,48 @@ final class AppModel {
 
     /// Puts each backed-up book's state on the matching library book (see
     /// `LibraryBackup.match`): place, finish, Mix settings, details, photo; marks it does not
-    /// have yet are added. Shelves are made, or books are added to a shelf of the same name.
+    /// have yet are added. A book read after the backup keeps its place, so a second restore
+    /// (after importing books that were missing) does not move the others back. Shelves are made, or books are added to a shelf of the same name.
     func restore(_ backup: LibraryBackup) async throws -> RestoreSummary {
         store.save()
         let library = store.allBooks().map {
             LibraryBackup.LibraryBook(id: $0.id, title: $0.title, author: $0.author, format: $0.formatRaw, totalCharacters: $0.totalCharacters)
         }
-        let matches = LibraryBackup.match(backup.books, to: library)
+        let found = LibraryBackup.match(backup.books, to: library)
         let states = backup.books
         let container = self.container
         // Finding the places reads every book's text: off the main thread.
         let resolved: [(index: Int, id: UUID, resolved: ReadingStateIO.Resolved)] = try await Task.detached(priority: .userInitiated) {
             let context = ModelContext(container)
             var output: [(index: Int, id: UUID, resolved: ReadingStateIO.Resolved)] = []
-            for (index, match) in matches.enumerated() {
+            for (index, match) in found.enumerated() {
                 guard let id = match else { continue }
                 var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == id })
                 descriptor.fetchLimit = 1
                 guard let book = try context.fetch(descriptor).first else { continue }
-                let text = try ReadingStateIO.fullText(of: book, in: context)
-                output.append((index, id, ReadingStateIO.resolve(states[index], in: text)))
+                let text: NSString
+                do {
+                    text = try ReadingStateIO.fullText(of: book, in: context)
+                } catch BookImportError.textMissing(_) {
+                    continue
+                }
+                // Matched by format and length only: the words must be the same too.
+                let state = states[index]
+                guard (state.title == book.title && state.author == book.author) || ReadingStateIO.isSameText(state, text) else { continue }
+                output.append((index, id, ReadingStateIO.resolve(state, in: text)))
             }
             return output
         }.value
+
+        // The library book of each book in the backup; nil when there is none.
+        var matches = [UUID?](repeating: nil, count: states.count)
+        for item in resolved { matches[item.index] = item.id }
 
         // Written on the main context, so the books the app holds show the new values.
         let folder = CoverCache.shared.folder
         for item in resolved {
             guard let book = store.book(id: item.id) else { continue }
-            try ReadingStateIO.write(states[item.index], resolved: item.resolved, to: book, in: container.mainContext, options: .details, photoFolder: folder)
+            try ReadingStateIO.write(states[item.index], resolved: item.resolved, to: book, in: container.mainContext, options: [.details, .keepsNewerPlace], photoFolder: folder)
             if states[item.index].photo != nil { CoverCache.shared.invalidate(item.id) }
         }
         var shelfCount = 0
