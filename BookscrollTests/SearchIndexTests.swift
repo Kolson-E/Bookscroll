@@ -125,6 +125,38 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertEqual(values.isExcludedFromBackup, true)
     }
 
+    func testADamagedIndexFileIsMadeAgainFromTheLibrary() throws {
+        let folder = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Search.sqlite")
+        try Data(repeating: 0x5A, count: 20_000).write(to: url)
+        XCTAssertThrowsError(try SearchIndex(url: url))
+
+        let container = try Fixtures.makeContainer()
+        try Fixtures.writeBook(title: "Found", paragraphs: 20, into: ModelContext(container))
+        let index = try SearchIndex.openOrRebuild(url: url)
+        try index.indexMissingBooks(container: container)
+        XCTAssertFalse(index.search("river").isEmpty)
+    }
+
+    /// A book that cannot be indexed (its text is missing) does not keep the others out, and is
+    /// indexed when its text is back.
+    func testOneBookThatFailsDoesNotStopTheOthers() throws {
+        let container = try Fixtures.makeContainer()
+        let context = ModelContext(container)
+        let first = try Fixtures.writeBook(title: "First", paragraphs: 20, seed: 1, into: context)
+        let second = try Fixtures.writeBook(title: "Second", paragraphs: 20, seed: 2, into: context)
+        let third = try Fixtures.writeBook(title: "Third", paragraphs: 20, seed: 3, into: context)
+        BookTextStore.remove(bookID: second)
+        let index = try SearchIndex.inMemory()
+        XCTAssertThrowsError(try index.indexMissingBooks(container: container))
+        XCTAssertEqual(index.indexedBookIDs(), [first, third])
+
+        XCTAssertEqual(try Fixtures.writeBook(title: "Second", paragraphs: 20, seed: 2, into: context), second)
+        try index.indexMissingBooks(container: container)
+        XCTAssertEqual(index.indexedBookIDs(), [first, second, third])
+    }
+
     // MARK: Library sync
 
     func testIndexMissingBooksReadsTheLibraryInBatchesAndDropsGoneBooks() throws {

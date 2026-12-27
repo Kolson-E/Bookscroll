@@ -48,7 +48,7 @@ struct BookscrollApp: App {
             } catch {
                 return .failed(String(describing: error))
             }
-            searchIndex = try? SearchIndex(url: SearchIndex.defaultURL)
+            searchIndex = try? SearchIndex.openOrRebuild(url: SearchIndex.defaultURL)
             stats = ReadingStats()
         }
         // Before any import can stage a file (a book opened from Files at launch).

@@ -71,6 +71,19 @@ final class SearchIndex: @unchecked Sendable {
         try? fileURL.setResourceValues(values)
     }
 
+    /// The index at `url`. A file that does not open (damaged) is deleted and made again: it is
+    /// filled from the library (`indexMissingBooks`), so nothing is lost but time.
+    static func openOrRebuild(url: URL, contentless: Bool = SearchIndex.supportsContentless) throws -> SearchIndex {
+        do {
+            return try SearchIndex(url: url, contentless: contentless)
+        } catch {
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: url.path + suffix)
+            }
+            return try SearchIndex(url: url, contentless: contentless)
+        }
+    }
+
     /// An index that lives only in memory (tests, UI tests).
     static func inMemory(contentless: Bool = SearchIndex.supportsContentless) throws -> SearchIndex {
         try SearchIndex(path: ":memory:", contentless: contentless)
@@ -343,7 +356,8 @@ final class SearchIndex: @unchecked Sendable {
 
     /// Indexes every book in the library that the index does not hold yet (libraries from
     /// before the index existed, or an index file that was lost), and drops entries of books
-    /// that are gone. Reads segments in bounded batches.
+    /// that are gone. Reads segments in bounded batches. A book that fails does not stop the
+    /// others; it is tried again at the next run. Throws the first failure at the end.
     func indexMissingBooks(container: ModelContainer, batchSize: Int = 2000) throws {
         let context = ModelContext(container)
         let books = try context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.deletionPending == false }))
@@ -354,26 +368,38 @@ final class SearchIndex: @unchecked Sendable {
             try remove(bookID: id)
         }
         if !stale.isEmpty { compact() }
+        var failure: Error?
         for book in books where !indexed.contains(book.id) {
-            let summary = FeedBook(book)
-            var next = 0
-            var first = true
-            repeat {
-                let lower = SegmentKey.make(ordinal: summary.ordinal, style: .paragraph, value: next)
-                let upper = SegmentKey.upperBound(ordinal: summary.ordinal, style: .paragraph)
-                var descriptor = FetchDescriptor<Segment>(
-                    predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper },
-                    sortBy: [SortDescriptor(\.indexKey)]
-                )
-                descriptor.fetchLimit = batchSize
-                let batch = try context.fetch(descriptor).map(SegmentRecord.init)
-                let isLast = batch.count < batchSize
-                try addBatch(bookID: summary.id, ordinal: summary.ordinal, paragraphs: batch, first: first, last: isLast)
-                first = false
-                next = (batch.last?.index ?? next) + 1
-                if isLast { break }
-            } while true
+            do {
+                try index(FeedBook(book), in: context, batchSize: batchSize)
+            } catch {
+                failure = failure ?? error
+            }
         }
+        if let failure { throw failure }
+    }
+
+    private func index(_ book: FeedBook, in context: ModelContext, batchSize: Int) throws {
+        var next = 0
+        var first = true
+        repeat {
+            let lower = SegmentKey.make(ordinal: book.ordinal, style: .paragraph, value: next)
+            let upper = SegmentKey.upperBound(ordinal: book.ordinal, style: .paragraph)
+            var descriptor = FetchDescriptor<Segment>(
+                predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper },
+                sortBy: [SortDescriptor(\.indexKey)]
+            )
+            descriptor.fetchLimit = batchSize
+            let batch = try context.fetch(descriptor).map(SegmentRecord.init)
+            // Words of a book whose text is missing: not indexed as empty, so the book is
+            // indexed once its text is back.
+            if !batch.isEmpty, batch.allSatisfy(\.text.isEmpty) { throw BookImportError.textMissing(book.title) }
+            let isLast = batch.count < batchSize
+            try addBatch(bookID: book.id, ordinal: book.ordinal, paragraphs: batch, first: first, last: isLast)
+            first = false
+            next = (batch.last?.index ?? next) + 1
+            if isLast { break }
+        } while true
     }
 
     // MARK: SQLite helpers
