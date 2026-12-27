@@ -342,6 +342,8 @@ final class EPUBTests: XCTestCase {
     /// A file that unpacks to more than the limit stops the import with an error, before it
     /// fills the memory.
     func testUnpackingStopsAtTheLimits() throws {
+        let folder = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("large.epub")
         let page = Data(repeating: 0x41, count: 40_000)
         try ZipWriter.write(entries: [("a.xhtml", page), ("b.xhtml", page), ("picture.png", page)], to: url)
