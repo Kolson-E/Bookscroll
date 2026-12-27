@@ -11,6 +11,8 @@ enum BookImportError: LocalizedError, Equatable {
     case noText
     /// The same book is already in the library: its title, and its id when known.
     case duplicate(String, existingID: UUID? = nil)
+    /// The file that holds the text of a book in the library is gone or damaged.
+    case textMissing(String)
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +30,8 @@ enum BookImportError: LocalizedError, Equatable {
             return "No readable text was found in this book."
         case let .duplicate(title, _):
             return "\u{201C}\(title)\u{201D} is already in your library."
+        case let .textMissing(title):
+            return "The text of \u{201C}\(title)\u{201D} is missing. Import the same file again to get it back."
         }
     }
 }

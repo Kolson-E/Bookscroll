@@ -62,6 +62,41 @@ final class TextStorageTests: XCTestCase {
         XCTAssertEqual(fullText as String, segmented.normalizedText)
     }
 
+    /// The text file of a book is gone: a backup keeps the places, nothing takes the empty text
+    /// for the book's, and the same file brings the text back with the place and the marks.
+    @MainActor
+    func testMissingTextIsNamedAndTheSameFileBringsItBack() async throws {
+        let container = try Fixtures.makeContainer()
+        let book = parsed("Lost", paragraphs: 60)
+        let segmented = Segmenter.segment(book.paragraphs)
+        let id = try BookWriter.write(parsed: book, segmented: segmented, into: ModelContext(container))
+        let app = AppModel(container: container)
+        let start = segmented.paragraphs[20].charStart
+        app.store.setPosition(bookID: id, offset: start)
+        app.store.addMark(kind: .bookmark, bookID: id, charStart: start, charEnd: segmented.paragraphs[20].charEnd)
+        app.store.save()
+
+        BookTextStore.remove(bookID: id)
+        XCTAssertThrowsError(try ReadingStateIO.fullText(bookID: id, container: container)) {
+            XCTAssertEqual($0 as? BookImportError, .textMissing("Lost"))
+        }
+        let data = try await app.makeBackup()
+        let backup = try LibraryBackup.decode(data)
+        XCTAssertEqual(backup.books.first?.position, TextAnchor(offset: start, total: segmented.totalCharacters, text: ""))
+        XCTAssertEqual(backup.books.first?.marks.first?.start.offset, start)
+        app.feed.configure(style: .paragraph, mode: .single(id))
+        XCTAssertEqual(app.feed.posts.first?.segment.text, "")
+
+        let again = try BookWriter.write(parsed: book, segmented: segmented, into: ModelContext(container))
+        XCTAssertEqual(again, id, "The same book, not a second one")
+        app.libraryDidChange()
+        XCTAssertEqual(app.store.allBooks().map(\.id), [id])
+        XCTAssertEqual(app.store.book(id: id)?.positionOffset, start)
+        XCTAssertEqual(app.store.allMarks().count, 1)
+        XCTAssertEqual(app.feed.posts.first { $0.segment.charStart == start }?.segment.text, segmented.paragraphs[20].text)
+        XCTAssertThrowsError(try BookWriter.write(parsed: book, segmented: segmented, into: ModelContext(container)), "Now it is a duplicate")
+    }
+
     func testPartsEndAtParagraphStartsAndRangesCrossThem() throws {
         let book = parsed("Parts", paragraphs: 1200, seed: 4)
         let segmented = Segmenter.segment(book.paragraphs)

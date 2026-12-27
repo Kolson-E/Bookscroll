@@ -95,7 +95,8 @@ struct BookState: Codable, Equatable, Sendable {
 
 enum ReadingStateIO {
     /// The book's normalized text: its paragraphs joined by a blank line. Offsets everywhere in
-    /// the app refer to this text.
+    /// the app refer to this text. Throws `BookImportError.textMissing` when the text is gone, so
+    /// an empty text is never taken for the book's.
     static func fullText(of book: Book, in context: ModelContext) throws -> NSString {
         if let stored = BookTextStore.shared.fullText(bookID: book.id) { return stored as NSString }
         let lower = SegmentKey.lowerBound(ordinal: book.ordinal, style: .paragraph)
@@ -104,8 +105,12 @@ enum ReadingStateIO {
             predicate: #Predicate { $0.indexKey >= lower && $0.indexKey < upper },
             sortBy: [SortDescriptor(\.indexKey)]
         )
-        let text = try context.fetch(descriptor).map(\.resolvedText).joined(separator: Segmenter.separator)
-        return text as NSString
+        // The rows hold the text themselves (an older book), or nothing.
+        let texts = try context.fetch(descriptor).map(\.text)
+        guard book.totalCharacters == 0 || (!texts.isEmpty && !texts.contains(where: \.isEmpty)) else {
+            throw BookImportError.textMissing(book.title)
+        }
+        return texts.joined(separator: Segmenter.separator) as NSString
     }
 
     /// The text of a book by its id, in a context of its own. Runs off the main thread.
@@ -117,12 +122,31 @@ enum ReadingStateIO {
         return try fullText(of: book, in: context) as String
     }
 
-    /// `known`: the book's text, when the caller has it already.
+    /// `fullText`, or nil when the book's text is missing.
+    static func textIfAny(bookID: UUID, container: ModelContainer) throws -> String? {
+        do {
+            return try fullText(bookID: bookID, container: container)
+        } catch BookImportError.textMissing(_) {
+            return nil
+        }
+    }
+
+    /// `known`: the book's text, when the caller has it already. When the text is missing, the
+    /// places are kept as offsets without their words: they fit the same file again.
     static func capture(bookID: UUID, in context: ModelContext, text known: NSString? = nil, photoFolder: URL = CoverStore.directory) throws -> BookState? {
         var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == bookID })
         descriptor.fetchLimit = 1
         guard let book = try context.fetch(descriptor).first else { return nil }
-        let text = try known ?? fullText(of: book, in: context)
+        let text: NSString?
+        do {
+            text = try known ?? fullText(of: book, in: context)
+        } catch BookImportError.textMissing(_) {
+            text = nil
+        }
+        let total = book.totalCharacters
+        func anchor(at offset: Int) -> TextAnchor {
+            text.map { TextAnchoring.anchor(at: offset, in: $0) } ?? TextAnchor(offset: offset, total: total, text: "")
+        }
         let markDescriptor = FetchDescriptor<Mark>(
             predicate: #Predicate { $0.bookID == bookID },
             sortBy: [SortDescriptor(\.createdAt)]
@@ -130,7 +154,7 @@ enum ReadingStateIO {
         let marks = try context.fetch(markDescriptor).map { mark in
             MarkState(
                 kind: mark.kindRaw,
-                start: TextAnchoring.anchor(at: mark.charStart, in: text),
+                start: anchor(at: mark.charStart),
                 length: max(0, mark.charEnd - mark.charStart),
                 createdAt: mark.createdAt,
                 color: mark.colorRaw
@@ -142,7 +166,7 @@ enum ReadingStateIO {
             author: book.author,
             format: book.formatRaw,
             totalCharacters: book.totalCharacters,
-            position: TextAnchoring.anchor(at: book.positionOffset, in: text),
+            position: anchor(at: book.positionOffset),
             finishedAt: book.finishedAt,
             lastReadAt: book.lastReadAt,
             addedAt: book.addedAt,

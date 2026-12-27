@@ -601,10 +601,9 @@ final class AppModel {
         let container = self.container
         do {
             let isSame = try await Task.detached(priority: .userInitiated) {
-                BookComparison.looksLikeTheSameBook(
-                    old: try ReadingStateIO.fullText(bookID: old, container: container),
-                    new: try ReadingStateIO.fullText(bookID: new, container: container)
-                )
+                // Without the old text there is nothing to compare: the reader decides.
+                guard let oldText = try ReadingStateIO.textIfAny(bookID: old, container: container) else { return false }
+                return BookComparison.looksLikeTheSameBook(old: oldText, new: try ReadingStateIO.fullText(bookID: new, container: container))
             }.value
             if isSame {
                 try await replaceBook(old, with: new)
@@ -644,7 +643,7 @@ final class AppModel {
     private func replaceBook(_ old: UUID, with new: UUID) async throws -> Task<Void, Never>? {
         let container = self.container
         let (oldText, newText) = try await Task.detached(priority: .userInitiated) {
-            (try ReadingStateIO.fullText(bookID: old, container: container),
+            (try ReadingStateIO.textIfAny(bookID: old, container: container),
              try ReadingStateIO.fullText(bookID: new, container: container))
         }.value
         var state = try readingState(of: old, text: oldText)
@@ -673,11 +672,11 @@ final class AppModel {
     }
 
     /// What the reader has done with the book up to now, also what the feed has not saved yet.
-    private func readingState(of bookID: UUID, text: String) throws -> BookState {
+    private func readingState(of bookID: UUID, text: String?) throws -> BookState {
         feed.settleNow()
         store.save()
         guard store.book(id: bookID)?.deletionPending == false,
-              let state = try ReadingStateIO.capture(bookID: bookID, in: container.mainContext, text: text as NSString, photoFolder: importer.coverFolder)
+              let state = try ReadingStateIO.capture(bookID: bookID, in: container.mainContext, text: text.map { $0 as NSString }, photoFolder: importer.coverFolder)
         else { throw BookImportError.replacedBookGone }
         return state
     }

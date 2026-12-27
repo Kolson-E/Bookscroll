@@ -455,6 +455,12 @@ final class FeedViewModel {
             rebuild()
             return
         }
+        // A book whose text was missing got it back: its empty posts are read again.
+        if engine.posts.contains(where: { $0.hasText && $0.segment.text.isEmpty && BookTextStore.shared.hasText(bookID: $0.bookID) }) {
+            prefetcher.clear()
+            rebuild()
+            return
+        }
         engine.updateBooks(latest)
         books = latest
         prefetcher.booksChanged(mode: mode, books: latest)

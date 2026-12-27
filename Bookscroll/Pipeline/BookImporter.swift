@@ -141,6 +141,7 @@ enum BookWriter {
         storesTextOnce: Bool = true,
         progress: (Double) -> Void = { _ in }
     ) throws -> UUID {
+        if replacing == nil, !hidden, let id = try restoreMissingText(parsed: parsed, segmented: segmented, in: context) { return id }
         try rejectDuplicate(parsed: parsed, segmented: segmented, in: context, except: replacing)
         let ordinal = try nextOrdinal(in: context)
 
@@ -194,6 +195,31 @@ enum BookWriter {
             throw BookImportError.unreadable("The book could not be saved (\(error.localizedDescription)).")
         }
         return bookID
+    }
+
+    /// A book in the library whose text is missing gets it back from the same file: same title,
+    /// author and length, and each post at the same place. Its reading place, marks and shelves
+    /// stay. Returns the book's id, or nil when there is no such book.
+    static func restoreMissingText(parsed: ParsedBook, segmented: SegmentedBook, in context: ModelContext) throws -> UUID? {
+        let title = parsed.title
+        let author = parsed.author
+        let total = segmented.totalCharacters
+        let descriptor = FetchDescriptor<Book>(predicate: #Predicate {
+            $0.title == title && $0.author == author && $0.totalCharacters == total && $0.deletionPending == false
+        })
+        for book in try context.fetch(descriptor) where BookTextStore.shared.fullText(bookID: book.id) == nil {
+            let id = book.id
+            let rows = try context.fetch(FetchDescriptor<Segment>(
+                predicate: #Predicate { $0.bookID == id },
+                sortBy: [SortDescriptor(\.indexKey)]
+            ))
+            let drafts = segmented.paragraphs + segmented.passages
+            guard rows.count == drafts.count, zip(rows, drafts).allSatisfy({ row, draft in
+                row.text.isEmpty && row.style == draft.style && row.charStart == draft.charStart && row.charEnd == draft.charEnd
+            }) else { continue }
+            if TextStorage.storeOnce(text: segmented.normalizedText, paragraphs: segmented.paragraphs, posts: drafts, bookID: id) { return id }
+        }
+        return nil
     }
 
     /// The same title, author and text length means the same book.

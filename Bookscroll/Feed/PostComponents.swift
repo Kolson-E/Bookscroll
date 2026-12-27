@@ -868,8 +868,12 @@ struct PostRow: View {
 
     /// The post's text; plain when nothing in it is marked (most posts), which skips building
     /// an attributed copy of the text each time the row draws.
+    /// A post always has words, so an empty one means that the book's text file is gone.
     private var plainOrMarkedText: Text {
-        bookmarkHighlights.isEmpty && highlights.isEmpty ? Text(verbatim: post.segment.text) : Text(markedText)
+        if post.segment.text.isEmpty {
+            return Text("The text of this book is missing. Import the same file again to get it back.")
+        }
+        return bookmarkHighlights.isEmpty && highlights.isEmpty ? Text(verbatim: post.segment.text) : Text(markedText)
     }
 
     private var postText: some View {
