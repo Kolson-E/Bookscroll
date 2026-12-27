@@ -25,13 +25,28 @@ final class MainThreadWatchdog: @unchecked Sendable {
     private var samples: [(start: TimeInterval, at: TimeInterval, frames: [String])] = []
     private var started = false
     private var mainThread: thread_act_t = 0
+    /// Most frames read of one stack.
+    private static let maxDepth = 400
     /// Buffers made before the main thread is stopped: nothing may allocate while it is
     /// stopped, because it could hold the allocator's lock.
-    private let addresses = UnsafeMutablePointer<UInt>.allocate(capacity: 64)
+    private let addresses = UnsafeMutablePointer<UInt>.allocate(capacity: MainThreadWatchdog.maxDepth)
     private let state = UnsafeMutablePointer<UInt64>.allocate(capacity: 64)
     private let frame = UnsafeMutablePointer<UInt>.allocate(capacity: 2)
     /// Times into a stall at which the main thread's stack is read.
     private static let sampleTimes: [TimeInterval] = [0.25, 0.75, 2, 5]
+
+    /// `-UITestStacks <file>`: writes the whole stack every 30 ms of each stall to the file, and
+    /// nothing else. One line for each sample: "start:length:time into it" and the frames, innermost first. (The UI
+    /// tests share the simulator's file system with the app.)
+    static let stacksArgument = "-UITestStacks"
+    private static let stacksFile: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: stacksArgument), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }()
+    private static let stackTimes: [TimeInterval] = Array(stride(from: 0.06, to: 3, by: 0.03))
+    private var stacks: FileHandle?
+    private var names: [UInt: String] = [:]
 
     func start() {
         lock.lock()
@@ -42,6 +57,10 @@ final class MainThreadWatchdog: @unchecked Sendable {
         mainThread = mach_thread_self()
         let thread = Thread { [weak self] in self?.run() }
         thread.name = "Bookscroll.MainThreadWatchdog"
+        if let file = Self.stacksFile {
+            FileManager.default.createFile(atPath: file, contents: nil)
+            stacks = FileHandle(forWritingAtPath: file)
+        }
         thread.qualityOfService = .userInteractive
         thread.start()
     }
@@ -54,6 +73,11 @@ final class MainThreadWatchdog: @unchecked Sendable {
             DispatchQueue.main.async { answered.signal() }
             var next = 0
             var byTest = false
+            if stacks != nil {
+                writeStacks(sent: sent, clock: clock, answered: answered)
+                Thread.sleep(forTimeInterval: 0.05)
+                continue
+            }
             while true {
                 let wait = next < Self.sampleTimes.count ? Self.sampleTimes[next] : 3600
                 let deadline = DispatchTime(uptimeNanoseconds: clock + UInt64(wait * 1_000_000_000))
@@ -85,11 +109,55 @@ final class MainThreadWatchdog: @unchecked Sendable {
         }
     }
 
-    /// Reads the main thread's stack: stops it, follows its frame pointers, starts it again,
-    /// then names the addresses. Frames of the app are kept, after the top 4 of any library.
+    /// Waits for the main thread's answer and writes its stacks until then. The names are looked
+    /// up after the stall, so the look-up does not make it longer.
+    private func writeStacks(sent: TimeInterval, clock: UInt64, answered: DispatchSemaphore) {
+        var taken: [(at: TimeInterval, addresses: [UInt])] = []
+        for wait in Self.stackTimes {
+            if answered.wait(timeout: DispatchTime(uptimeNanoseconds: clock + UInt64(wait * 1_000_000_000))) == .success {
+                answered.signal()
+                break
+            }
+            let count = readMainThreadStack()
+            if count > 0 { taken.append((wait, (0..<count).map { addresses[$0] })) }
+        }
+        answered.wait()
+        let length = TimeInterval(DispatchTime.now().uptimeNanoseconds - clock) / 1_000_000_000
+        guard length >= Self.threshold else { return }
+        for sample in taken {
+            let frames = sample.addresses.map { address -> String in
+                if let name = names[address] { return name }
+                let (image, symbol) = Self.name(of: address)
+                let name = "\(image)|\(symbol.replacingOccurrences(of: "\n", with: " "))"
+                names[address] = name
+                return name
+            }
+            let line = String(format: "%.3f:%.0f:%.0f\t", sent, length * 1000, sample.at * 1000) + frames.joined(separator: "\t") + "\n"
+            stacks?.write(Data(line.utf8))
+        }
+    }
+
+    /// The names of the main thread's frames. Frames of the app are kept, after the top 12 of
+    /// any library.
     private func sampleMainThread() -> [String]? {
+        let count = readMainThreadStack()
+        guard count > 0 else { return nil }
+        var frames: [String] = []
+        for index in 0..<count {
+            let (image, symbol) = Self.name(of: addresses[index])
+            if index < 12 || image.contains("Bookscroll") {
+                frames.append("\(image): \(symbol)")
+            }
+            if frames.count >= 24 { break }
+        }
+        return frames
+    }
+
+    /// Reads the main thread's stack into `addresses`: stops it, follows its frame pointers and
+    /// starts it again. Returns the number of frames.
+    private func readMainThreadStack() -> Int {
         let thread = mainThread
-        guard thread != 0, thread_suspend(thread) == KERN_SUCCESS else { return nil }
+        guard thread != 0, thread_suspend(thread) == KERN_SUCCESS else { return 0 }
         var count = 0
         let mask: UInt = 0x0000_7FFF_FFFF_FFFF
         #if arch(arm64)
@@ -112,7 +180,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
                 count = 2
             }
             var pointer = UInt(state[fpIndex]) & mask
-            while pointer != 0 && count < 64 {
+            while pointer != 0 && count < Self.maxDepth {
                 var size: vm_size_t = 0
                 let read = vm_read_overwrite(mach_task_self_, vm_address_t(pointer), 16, vm_address_t(UInt(bitPattern: frame)), &size)
                 guard read == KERN_SUCCESS else { break }
@@ -125,16 +193,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
             }
         }
         thread_resume(thread)
-        guard count > 0 else { return nil }
-        var frames: [String] = []
-        for index in 0..<count {
-            let (image, symbol) = Self.name(of: addresses[index])
-            if index < 12 || image.contains("Bookscroll") {
-                frames.append("\(image): \(symbol)")
-            }
-            if frames.count >= 24 { break }
-        }
-        return frames
+        return count
     }
 
     private typealias Demangle = @convention(c) (UnsafePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<Int>?, UInt32) -> UnsafeMutablePointer<CChar>?

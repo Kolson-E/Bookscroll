@@ -1517,6 +1517,73 @@ final class BookscrollUITests: XCTestCase {
         }
     }
 
+    /// Not a check: prints how long the app stops in each step to the reading list and back, with
+    /// 200 books in the list, with an empty list, and in a small library.
+    func testMeasureTheReadingListSteps() throws {
+        let runs: [(name: String, arguments: [String])] = [
+            ("200 books", ["-UITestLargeLibrary", "-UITestLargeReadingList"]),
+            ("no list", ["-UITestLargeLibrary"]),
+            ("small library", ["-UITestSampleBooks"]),
+        ]
+        var names: [String: Int] = [:]
+        for run in runs {
+            let file = "/tmp/bookscroll-stacks-\(UUID().uuidString).txt"
+            let app = launch(sampleBooks: false, extra: run.arguments + ["-UITestWatchdog", "-UITestStacks", file], stopOnFailure: false)
+            XCTAssertTrue(firstPost(app).waitForExistence(timeout: 120))
+            RunLoop.current.run(until: Date().addingTimeInterval(4))
+            var steps: [(name: String, start: TimeInterval)] = []
+            // The test does not read the screen in the first second of a step: XCTest does that on
+            // the app's main thread, and its own work would count as the app's.
+            func step(_ name: String, _ action: () -> Void) {
+                steps.append((name, Date().timeIntervalSince1970))
+                action()
+                RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            }
+            func point(_ element: XCUIElement) -> XCUICoordinate {
+                let frame = element.frame
+                return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+            }
+            let shelves = point(app.tabBars.buttons["Shelves"].firstMatch), feed = point(app.tabBars.buttons["Feed"].firstMatch)
+            let menu = point(app.buttons["Feed mode"].firstMatch)
+            let label = run.name == "200 books" ? "Edit Reading List\u{2026}" : "Make a Reading List\u{2026}"
+            for round in 1...3 {
+                step("\(round) feed menu") { menu.tap() }
+                let choice = menuChoice(app, label)
+                XCTAssertTrue(choice.waitForExistence(timeout: 5), run.name)
+                let choicePoint = point(choice)
+                step("\(round) list from feed") { choicePoint.tap() }
+                let done = app.buttons["readingList.done"].firstMatch
+                XCTAssertTrue(done.waitForExistence(timeout: 5), run.name)
+                let donePoint = point(done)
+                step("\(round) done") { donePoint.tap() }
+                step("\(round) shelves tab") { shelves.tap() }
+                let entry = app.buttons["shelves.readingList"].firstMatch
+                XCTAssertTrue(entry.waitForExistence(timeout: 5), run.name)
+                let entryPoint = point(entry)
+                step("\(round) list from shelves") { entryPoint.tap() }
+                XCTAssertTrue(done.waitForExistence(timeout: 5), run.name)
+                step("\(round) done again") { donePoint.tap() }
+                step("\(round) feed tab") { feed.tap() }
+                steps.append(("\(round) end", Date().timeIntervalSince1970))
+            }
+            app.terminate()
+            for (n, step) in steps.enumerated() { print("DEBUG: step|\(run.name)|\(step.name)|\(String(format: "%.3f", step.start))|\(n)") }
+            let text = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+            // The frames repeat, so each name is printed once.
+            for line in text.split(separator: "\n") {
+                let fields = line.split(separator: "\t")
+                let ids = fields.dropFirst().map { name -> String in
+                    if let id = names[String(name)] { return String(id) }
+                    names[String(name)] = names.count
+                    print("DEBUG: name|\(names.count - 1)|\(name)")
+                    return String(names.count - 1)
+                }
+                print("DEBUG: stack|\(run.name)|\(fields.first ?? "")|\(ids.joined(separator: " "))")
+            }
+            try? FileManager.default.removeItem(atPath: file)
+        }
+    }
+
     /// From the feed to the reading list, again and again, with every book of a large library
     /// in it: from the feed menu and from the Shelves tab, after the bars were away.
     func testTheReadingListOpensEveryTimeFromTheFeed() {
