@@ -738,7 +738,8 @@ final class AppModel {
         if !skipped.isEmpty {
             let names = skipped.prefix(8).joined(separator: ", ")
             let more = skipped.count > 8 ? " and \(skipped.count - 8) more" : ""
-            let note = "\(skipped.count) files were skipped: Bookscroll reads EPUB, PDF, text, Markdown, HTML and RTF, and converts Kindle, Word, OpenDocument, FictionBook and RTFD files to EPUB; these are other formats (or folders that could not be read): \(names)\(more)."
+            let count = skipped.count == 1 ? "1 file was skipped" : "\(skipped.count) files were skipped"
+            let note = "\(count). Bookscroll cannot read: \(names)\(more)."
             errorMessage = errorMessage.map { $0 + "\n\n" + note } ?? note
         }
         importer.enqueue(files)

@@ -290,7 +290,7 @@ private struct BookList: View {
                 ContentUnavailableView {
                     Label("Your library is empty", systemImage: "books.vertical")
                 } description: {
-                    Text("Import DRM-free EPUB, PDF, text, Markdown, HTML or RTF files from Files, iCloud Drive or any file provider, or paste text. You can also share a file to Bookscroll from another app. Apple Books purchases are DRM-protected and cannot be imported.")
+                    Text("Import DRM-free books: EPUB, PDF, text, Markdown, HTML, RTF, Kindle or Word. Books with DRM, such as Apple Books purchases, cannot be imported.")
                         .foregroundStyle(Theme.secondaryText)
                 } actions: {
                     Button { app.presentImporter() } label: {

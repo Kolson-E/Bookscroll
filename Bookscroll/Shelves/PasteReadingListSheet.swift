@@ -117,7 +117,7 @@ struct PasteReadingListSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.text)
                         .foregroundStyle(Theme.primaryText)
-                    Text("Not in your library: import it first, or use Import Books in Order")
+                    Text("Not in your library. Import it, then paste the list again.")
                         .font(.caption)
                         .foregroundStyle(Theme.secondaryText)
                 }

@@ -45,7 +45,7 @@ struct StorageView: View {
             } header: {
                 SectionHeader("Books")
             } footer: {
-                Text("Sizes are estimates: each book gets a share of the library and the search index in proportion to its length. Swipe left on a book to delete it. The space it frees is used again for the next import.")
+                Text("Sizes are estimates: each book gets a share of the library and the search index in proportion to its length. Swipe left on a book to delete it. The space goes back to your iPhone, sometimes after the next launch.")
                     .foregroundStyle(Theme.secondaryText)
             }
             .listRowBackground(Theme.secondaryBackground)

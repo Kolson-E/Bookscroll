@@ -23,6 +23,31 @@
         }
       }
     },
+    "Done · %lld books" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Done · %lld book"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Done · %lld books"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Import DRM-free books: EPUB, PDF, text, Markdown, HTML, RTF, Kindle or Word. Books with DRM, such as Apple Books purchases, cannot be imported." : {},
+    "Not in your library. Import it, then paste the list again." : {},
+    "Sizes are estimates: each book gets a share of the library and the search index in proportion to its length. Swipe left on a book to delete it. The space goes back to your iPhone, sometimes after the next launch." : {},
     "The backup holds each book’s place, finish date, Mix settings, title, author, avatar photo, bookmarks (with their colours) and highlights, your shelves, reading list and reading plans, and your reading stats. It does not hold the books themselves, book covers and pictures, or your settings." : {},
     "The Mix settings and details of each book in the backup replace the ones in your library, and so do its place and finish date, unless you read the book after the backup was made." : {},
     "— %@" : {},
@@ -280,7 +305,6 @@
     "Dismiss" : {},
     "Dismiss error for %@" : {},
     "Done" : {},
-    "Done · %lld books" : {},
     "Double-tap to bookmark" : {},
     "Double-tap to read in context" : {},
     "Drop to import" : {},
@@ -334,7 +358,6 @@
     "Import books" : {},
     "Import Books" : {},
     "Import DRM-free books or paste text to fill your feed." : {},
-    "Import DRM-free EPUB, PDF, text, Markdown, HTML or RTF files from Files, iCloud Drive or any file provider, or paste text. You can also share a file to Bookscroll from another app. Apple Books purchases are DRM-protected and cannot be imported." : {},
     "Import your books first. A restore finds each book by its title, author and length, and puts back its place and details; marks it does not have yet are added." : {},
     "Importing" : {},
     "Importing %lld%%" : {},
@@ -516,7 +539,6 @@
     "Shows the whole post" : {},
     "Shows your reading time, speed and time left" : {},
     "Size" : {},
-    "Sizes are estimates: each book gets a share of the library and the search index in proportion to its length. Swipe left on a book to delete it. The space it frees is used again for the next import." : {},
     "Skimmed today" : {},
     "Snooze book for a day" : {},
     "Snooze book for a week" : {},
@@ -560,7 +582,28 @@
     "Touch and hold a word, then choose Look Up." : {},
     "Try Again" : {},
     "Two or more books are mixed in one feed; each continues from its own place. One book is read straight through." : {},
-    "Up next · %lld books" : {},
+    "Up next · %lld books" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Up next · %lld book"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Up next · %lld books"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Version" : {},
     "Waiting" : {},
     "While this Focus is on, the feed shows only the books on a shelf." : {},
