@@ -1176,7 +1176,18 @@ final class BookscrollUITests: XCTestCase {
         let row = element(app, labelBeginsWith: "Kitchen Notes, by Unknown author")
         XCTAssertTrue(row.waitForExistence(timeout: 15), "The pasted text is a book in the Library")
         tab(app, "Feed")
-        XCTAssertTrue(openToolbarMenu(app, "Feed mode", choice: "Kitchen Notes").exists)
+        openToolbarMenu(app, "Feed mode", choice: "Kitchen Notes").tap()
+        XCTAssertTrue(app.navigationBars["Kitchen Notes"].waitForExistence(timeout: 5))
+
+        // The whole book is on the screen, so no post can scroll past the top. The book is
+        // finished all the same once there was time to read it.
+        XCTAssertTrue(app.staticTexts["You have reached the end of your books."].waitForExistence(timeout: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(8))
+        tab(app, "Library")
+        let finished = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Kitchen Notes, by", "Finished"))
+            .firstMatch
+        XCTAssertTrue(finished.waitForExistence(timeout: 5), "Reading the last screen finishes the book")
     }
 
     // MARK: Settings and post look
