@@ -110,13 +110,10 @@ final class MarkStore {
         let touching = index.overlapping(.highlight, bookID: bookID, start: start - 1, end: end + 1)
         let lower = touching.map(\.charStart).reduce(start, min)
         let upper = touching.map(\.charEnd).reduce(end, max)
-        if !touching.isEmpty {
-            let ids = touching.map(\.id)
-            store.deleteMarks(ids: ids)
-            index.remove(ids: Set(ids))
-        }
-        let mark = store.addMark(kind: .highlight, bookID: bookID, charStart: lower, charEnd: upper)
-        if let mark { index.insert(mark) }
+        let ids = touching.map(\.id)
+        guard let mark = store.addMark(kind: .highlight, bookID: bookID, charStart: lower, charEnd: upper, replacing: ids) else { return nil }
+        index.remove(ids: Set(ids))
+        index.insert(mark)
         version += 1
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         return mark
@@ -295,10 +292,11 @@ final class AppModel {
         self.container = container
         self.reader = LibraryReader(container: container)
         self.searchIndex = searchIndex
-        let store = LibraryStore(context: container.mainContext)
+        let saver = LibrarySaver()
+        let store = LibraryStore(context: container.mainContext, saver: saver)
         self.store = store
         self.marks = MarkStore(store: store)
-        self.shelves = ShelfStore(context: container.mainContext)
+        self.shelves = ShelfStore(context: container.mainContext, saver: saver)
         self.readingList = readingList ?? ReadingListStore()
         self.readingPlans = readingPlans ?? ReadingPlanStore()
         self.feed = FeedViewModel(store: store)
@@ -310,6 +308,7 @@ final class AppModel {
         self.widgets = WidgetBridge(url: platform ? SharedContainer.snapshotURL : nil)
         self.readingActivity = ReadingActivityController(enabled: platform)
         self.platformEnabled = platform
+        saver.onFailure = { [weak self] message in self?.errorMessage = message }
         readingActivity.isEnabled = { AppSettings.shared.liveActivity }
         importer.onImported = { [weak self] in
             self?.importedBook()

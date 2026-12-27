@@ -31,9 +31,11 @@ struct ShelfRecord: Identifiable, Equatable, Sendable {
 final class ShelfStore {
     private(set) var shelves: [ShelfRecord] = []
     @ObservationIgnored private let context: ModelContext
+    @ObservationIgnored private let saver: LibrarySaver
 
-    init(context: ModelContext) {
+    init(context: ModelContext, saver: LibrarySaver = LibrarySaver()) {
         self.context = context
+        self.saver = saver
         reload()
     }
 
@@ -179,7 +181,7 @@ final class ShelfStore {
     }
 
     private func commit() {
-        try? context.save()
+        saver.save(context)
         reload()
     }
 

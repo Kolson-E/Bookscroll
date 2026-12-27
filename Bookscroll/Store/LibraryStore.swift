@@ -35,10 +35,13 @@ extension SegmentSource {
 /// indexed segment keys, so no query loads all segments of a book.
 final class LibraryStore: SegmentSource {
     let context: ModelContext
+    /// Every save goes through it, so a failed one is reported.
+    private let saver: LibrarySaver
     private var bookCache: [UUID: Book] = [:]
 
-    init(context: ModelContext) {
+    init(context: ModelContext, saver: LibrarySaver = LibrarySaver()) {
         self.context = context
+        self.saver = saver
     }
 
     // MARK: Books
@@ -169,8 +172,7 @@ final class LibraryStore: SegmentSource {
 
     func save() {
         lastSave = .now
-        guard context.hasChanges else { return }
-        try? context.save()
+        saver.save(context)
     }
 
     /// Saves at most every `interval` seconds. Used while scrolling, so a crash or a forced
@@ -213,14 +215,16 @@ final class LibraryStore: SegmentSource {
         return ((try? context.fetch(descriptor)) ?? []).map(MarkRecord.init).filter { !deletedIDs.contains($0.bookID) }
     }
 
-    /// Adds a mark. A like (removed kind) is stored as a bookmark.
+    /// Adds a mark. A like (removed kind) is stored as a bookmark. `replaced`: marks the new one
+    /// takes the place of. They go in the same save, so the library never holds neither.
     @discardableResult
-    func addMark(kind: MarkKind, bookID: UUID, charStart: Int, charEnd: Int, color: MarkColor = .noHighlight) -> MarkRecord? {
+    func addMark(kind: MarkKind, bookID: UUID, charStart: Int, charEnd: Int, color: MarkColor = .noHighlight, replacing replaced: [UUID] = []) -> MarkRecord? {
         guard let book = book(id: bookID) else { return nil }
+        remove(marks: replaced)
         let mark = Mark(bookID: bookID, kind: kind == .like ? .bookmark : kind, charStart: charStart, charEnd: charEnd, color: color)
         context.insert(mark)
         mark.book = book
-        try? context.save()
+        saver.save(context)
         return MarkRecord(mark)
     }
 
@@ -230,7 +234,7 @@ final class LibraryStore: SegmentSource {
         for mark in (try? context.fetch(descriptor)) ?? [] {
             mark.colorRaw = color.rawValue
         }
-        try? context.save()
+        saver.save(context)
     }
 
     /// Likes were removed. Each stored like becomes a bookmark (no highlight), or goes when a bookmark
@@ -254,17 +258,23 @@ final class LibraryStore: SegmentSource {
                 bookmarks.append(like)
             }
         }
-        try? context.save()
+        saver.save(context)
         return likes.count
     }
 
     func deleteMarks(ids: [UUID]) {
         guard !ids.isEmpty else { return }
+        remove(marks: ids)
+        saver.save(context)
+    }
+
+    /// Deletes the marks without a save.
+    private func remove(marks ids: [UUID]) {
+        guard !ids.isEmpty else { return }
         let descriptor = FetchDescriptor<Mark>(predicate: #Predicate { ids.contains($0.id) })
         for mark in (try? context.fetch(descriptor)) ?? [] {
             context.delete(mark)
         }
-        try? context.save()
     }
 }
 

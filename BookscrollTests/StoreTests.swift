@@ -159,6 +159,37 @@ final class StoreTests: XCTestCase {
         XCTAssertThrowsError(try BookWriter.write(parsed: parsed, segmented: segmented, into: ModelContext(container)))
     }
 
+    /// A save that fails is reported once, the change stays, and a later save writes it.
+    func testAFailedSaveIsReportedOnceAndTriedAgain() throws {
+        struct DiskFull: Error {}
+        let container = try Fixtures.makeContainer()
+        let id = try Fixtures.writeBook(title: "Full", paragraphs: 5, into: ModelContext(container))
+        var isFull = true
+        let saver = LibrarySaver { context in
+            if isFull { throw DiskFull() }
+            try context.save()
+        }
+        var messages: [String] = []
+        saver.onFailure = { messages.append($0) }
+        let store = LibraryStore(context: ModelContext(container), saver: saver)
+        XCTAssertNotNil(store.addMark(kind: .bookmark, bookID: id, charStart: 0, charEnd: 5))
+        store.setPosition(bookID: id, offset: 20)
+        store.save()
+        XCTAssertEqual(messages.count, 1, "One message, not one for each save")
+        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<Mark>()), 0)
+
+        isFull = false
+        store.save()
+        XCTAssertFalse(saver.isFailing)
+        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<Mark>()), 1)
+        XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<Book>()).first?.positionOffset, 20)
+
+        isFull = true
+        store.setPosition(bookID: id, offset: 30)
+        store.save()
+        XCTAssertEqual(messages.count, 2, "A new failure is reported again")
+    }
+
     func testOrdinalsAreNeverReusedWhileSegmentsRemain() throws {
         let container = try Fixtures.makeContainer()
         let context = ModelContext(container)
